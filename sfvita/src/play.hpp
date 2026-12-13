@@ -95,6 +95,8 @@ struct Player {
         waitingSince = 0;
         aheadMs = -1;
         nextCount = 0;
+        availableWindowMs = 0;
+        cacheSaturated = false;
         duration = 0;
         seek = -1;
         state = 0;
@@ -166,7 +168,7 @@ struct Player {
         state = 1;
         Media m;
         if (!m.open(c, s)) {
-            error = tr(m.hevcRejected ? "HEVC disattivato o non compatibile (8 bit, 480p max)" :
+            error = tr(m.resolutionRejected ? "Nessuna qualità fino a 544p" : m.hevcRejected ? "HEVC disattivato o non compatibile (8 bit, 480p max)" :
                        "Flusso non disponibile o formato non supportato");
             logmsg(error);
             return;
@@ -178,7 +180,7 @@ struct Player {
         auto rate = av_guess_frame_rate(m.f, m.f->streams[m.vi], nullptr);
         sourceRate = rate.den && rate.num > 0 ? min(60, max(10, int(av_q2d(rate) + 0.5))) : 25;
         hevc = m.video->codec_id == AV_CODEC_ID_HEVC;
-        maxFrames = hevc ? 16 : height > 544 ? 18 : 40;
+        maxFrames = hevc ? 16 : 40;
         logmsg("Video " + to_string(width) + "x" + to_string(height) +
                " fps=" + to_string(sourceRate.load()));
         HW hw;
@@ -237,8 +239,7 @@ struct Player {
             int w = f->width, h = f->height;
             if (hevc && (w > 854 || h > 480))
                 return;
-            if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || w > 1280 ||
-                h > 720 || (w & 1) || (h & 1) || !reserve())
+            if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || !vitaVideoSize(w, h) || (w & 1) || (h & 1) || !reserve())
                 return;
             auto &slot = frames[produced % N];
             if (!slot.prepare(w, h, false))
@@ -308,8 +309,18 @@ struct Player {
                 sleepMS(4);
                 continue;
             }
-            if (av_read_frame(m.f, m.pkt) < 0)
-                break;
+            int readResult = av_read_frame(m.f, m.pkt);
+            if (readResult < 0) {
+                // Recover transient read errors without spinning on permanent EOF.
+                for (int attempt = 0; !cancelled && duration == 0 && readResult != AVERROR_EOF &&
+                     (readResult == AVERROR(EAGAIN) || readResult == AVERROR(EIO) || readResult == AVERROR(ETIMEDOUT)) &&
+                     attempt < 3; ++attempt) {
+                    sleepMS(200 * (attempt + 1));
+                    if (m.f->pb) { m.f->pb->error = 0; m.f->pb->eof_reached = 0; }
+                    readResult = av_read_frame(m.f, m.pkt);
+                }
+                if (readResult < 0) break;
+            }
             auto p = m.pkt;
             if (p->stream_index == m.vi) {
                 if (hardware) {
@@ -430,12 +441,17 @@ struct Player {
             if (!started && n && !waitingSince)
                 waitingSince = now;
             int reserveMs = aheadMs.load();
-            bool buffered = reserveMs < 0 || reserveMs >= bufferGoal || done ||
-                            nextCount >= (bufferGoal > 10000 ? 12 : 5) ||
-                            (waitingSince && now - waitingSince >= (bufferGoal > 10000 ? 24000u : 14000u));
+            // Short live windows cannot provide the configured full reserve.
+            // Require all available future segments up to the target, or a bounded
+            // memory/timeout fallback to avoid indefinite startup.
+            int window = availableWindowMs.load();
+            int goal = window > 0 ? min(bufferGoal, window) : bufferGoal;
+            bool buffered = reserveMs < 0 || reserveMs >= goal || done ||
+                            (cacheSaturated && reserveMs >= min(8000, goal)) ||
+                            (waitingSince && now - waitingSince >= unsigned(bufferGoal + 15000));
             if (!started && n && buffered &&
                 (n >= unsigned(min(prebuffer, maxFrames.load())) || full() || done) &&
-                (sound.available >= 8192 || !audioClock || full() || done)) {
+                (sound.available >= 16384 || !audioClock || full() || done)) {
                 started = true;
                 waitingSince = 0;
                 if (verify)
@@ -455,6 +471,7 @@ struct Player {
                 bool hungry = audioClock && sound.starved && sound.available < 1024 && !full();
                 if (!done && ((hungry && n < 3) || (!n && clock > frameTime + 95))) {
                     stalls++;
+                    waitingSince = now;
                     started = false;
                     armAudio = false;
                     sound.play = false;

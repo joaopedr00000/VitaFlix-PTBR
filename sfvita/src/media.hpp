@@ -12,7 +12,11 @@ atomic<bool> cancelled{false};
 // track has its own cursor so separate audio cannot evict the video queue.
 atomic<int> aheadMs{-1};
 atomic<int> nextCount{0};
-int bufferGoal = 10000;
+int bufferGoal = 30000;
+atomic<int> availableWindowMs{0};
+atomic<bool> cacheSaturated{false};
+constexpr int prefetchSegments = 24;
+constexpr int prefetchMaxMs = 120000;
 struct Download {
     struct Segment {
         string url;
@@ -20,6 +24,7 @@ struct Download {
     };
     struct Track {
         vector<Segment> segs;
+        string playlist;
         int pos = -1;
     };
     struct Worker {
@@ -38,12 +43,15 @@ struct Download {
     set<string> failed;
     size_t bytes = 0;
     int hits = 0, misses = 0, parallel = 0;
-    static constexpr unsigned limit = 18u << 20;
+    static constexpr unsigned limit = 28u << 20;
+    static constexpr unsigned maxReady = 32;
     void init(const Stream &s) {
         stream = s;
         m.init();
         aheadMs = -1;
         nextCount = 0;
+        availableWindowMs = 0;
+        cacheSaturated = false;
         for (auto &w : workers) {
             w.owner = this;
             w.thread = launch(
@@ -80,6 +88,7 @@ struct Download {
     }
     void index(const string &url, const string &text) {
         Track t;
+        t.playlist = url;
         size_t i = 0;
         int len = 0;
         while (i < text.size() && t.segs.size() < 10000) {
@@ -100,12 +109,31 @@ struct Download {
         if (t.segs.empty() || !parallel)
             return;
         Guard g(m);
-        if (tracks.size() >= 3 || keys.count(t.segs.front().url))
-            return;
-        int lane = tracks.size();
-        for (int n = 0; n < (int)t.segs.size(); n++)
-            keys[t.segs[n].url] = {lane, n};
-        tracks.push_back(move(t));
+        // Refresh sliding live playlists, retaining the consumer position by URL.
+        auto old = find_if(tracks.begin(), tracks.end(), [&](const Track &v) { return v.playlist == url; });
+        if (old == tracks.end()) {
+            if (tracks.size() >= 3) return;
+            tracks.push_back(move(t));
+        } else {
+            if (old->pos >= 0 && old->pos < (int)old->segs.size()) {
+                const auto &current = old->segs[old->pos].url;
+                auto it = find_if(t.segs.begin(), t.segs.end(), [&](const Segment &v) { return v.url == current; });
+                if (it != t.segs.end()) t.pos = int(it - t.segs.begin());
+            }
+            *old = move(t);
+        }
+        keys.clear();
+        for (int lane = 0; lane < (int)tracks.size(); ++lane)
+            for (int n = 0; n < (int)tracks[lane].segs.size(); ++n)
+                keys[tracks[lane].segs[n].url] = {lane, n};
+        for (auto it = ready.begin(); it != ready.end();) {
+            if (!keys.count(it->first)) { bytes -= it->second.size(); it = ready.erase(it); }
+            else ++it;
+        }
+        for (auto it = failed.begin(); it != failed.end();) {
+            if (!keys.count(*it)) it = failed.erase(it); else ++it;
+        }
+        report();
     }
     bool active(const string &url) {
         for (auto &w : workers)
@@ -119,34 +147,41 @@ struct Download {
             return false;
         auto &t = tracks[i->second.first];
         int n = i->second.second;
-        return t.pos >= 0 && n >= t.pos && n <= t.pos + 10;
+        return t.pos >= 0 && n >= t.pos && n <= t.pos + prefetchSegments;
     }
     void report() {
-        int minimum = INT_MAX, count = 0;
+        int minimum = INT_MAX, window = INT_MAX, count = 0;
         for (auto &t : tracks) {
             if (t.pos < 0)
                 continue;
-            int n = t.pos + 1, ms = 0;
+            int n = t.pos + 1, ms = 0, total = 0;
+            for (int k = n; k < (int)t.segs.size() && k <= t.pos + prefetchSegments; ++k)
+                total += t.segs[k].ms;
             while (n < (int)t.segs.size() && ready.count(t.segs[n].url)) {
                 ms += t.segs[n++].ms;
                 count++;
             }
-            if (n < (int)t.segs.size())
+            // A finished lane must not hold a still-playing lane at zero.
+            if (total > 0) {
                 minimum = min(minimum, ms);
+                window = min(window, total);
+            }
         }
-        aheadMs = minimum;
+        aheadMs = minimum == INT_MAX ? -1 : minimum;
+        availableWindowMs = window == INT_MAX ? 0 : window;
+        cacheSaturated = bytes >= limit * 9 / 10 || ready.size() >= maxReady;
         nextCount = count;
     }
     void plan(Worker &w) {
-        if (bytes >= limit || ready.size() >= 14)
+        if (bytes >= limit || ready.size() >= maxReady)
             return;
-        int best = 50000;
+        int best = prefetchMaxMs + 1;
         for (auto &t : tracks) {
             if (t.pos < 0)
                 continue;
             int ms = 0;
             for (int n = t.pos + 1;
-                 n < (int)t.segs.size() && n <= t.pos + 10 && ms < max(36000, bufferGoal * 2); n++) {
+                 n < (int)t.segs.size() && n <= t.pos + prefetchSegments && ms < min(prefetchMaxMs, max(45000, bufferGoal * 2)); n++) {
                 auto &s = t.segs[n];
                 if (ms < best && !ready.count(s.url) && !active(s.url) && !failed.count(s.url)) {
                     best = ms;
@@ -173,7 +208,11 @@ struct Download {
                 sleepMS(30);
                 continue;
             }
-            string data = get(c, url, &w.stop);
+            string data;
+            for (int attempt = 0; attempt < 3 && !quit && !cancelled && !w.stop && data.empty(); ++attempt) {
+                if (attempt) for (int ms = 0; ms < attempt * 200 && !quit && !cancelled && !w.stop; ms += 20) sleepMS(20);
+                if (!quit && !cancelled && !w.stop) data = get(c, url, &w.stop);
+            }
             {
                 Guard g(m);
                 w.url.clear();
@@ -183,8 +222,10 @@ struct Download {
                     else if (!ready.count(url) && (bytes + data.size() <= limit || ready.empty())) {
                         bytes += data.size();
                         ready.emplace(url, move(data));
-                    } else
+                    } else {
+                        // A segment that cannot fit the bounded cache is fetched on demand.
                         failed.insert(url);
+                    }
                 }
                 report();
             }
@@ -300,12 +341,16 @@ struct Download {
             if (data.empty())
                 misses++;
         }
-        for (int n = 0; n < 2 && !cancelled && data.empty(); n++)
-            data = get(c, url, &cancelled);
+        for (int n = 0; n < 3 && !cancelled && data.empty(); n++) {
+            if (n) for (int ms = 0; ms < n * 200 && !cancelled; ms += 20) sleepMS(20);
+            if (!cancelled) data = get(c, url, &cancelled);
+        }
         if (actual != transports.end())
             return transportPayload(data) ? move(data) : string();
         if (data.compare(0, 7, "#EXTM3U") == 0 && data.find("#EXTINF:") != string::npos) {
-            if (data.find("#EXT-X-ENDLIST") != string::npos)
+            // Live and VOD both benefit from compressed segment prefetch.
+            // Byte-range segments reuse URLs and cannot use this URL-keyed cache.
+            if (data.find("#EXT-X-BYTERANGE") == string::npos)
                 index(url, data);
             normalize(url, data);
         }
@@ -343,7 +388,7 @@ struct Media {
     Download cache;
     AVFormatContext *f = nullptr;
     int vi = -1, ai = -1;
-    bool hevcRejected = false;
+    bool hevcRejected = false, resolutionRejected = false;
     AVCodecContext *video = nullptr, *audio = nullptr;
     SwrContext *swr = nullptr;
     AVFrame *frame = av_frame_alloc();
@@ -398,6 +443,8 @@ struct Media {
         for (auto k : {"http_multiple", "http_persistent", "http_seekable"})
             av_dict_set(&o, k, "0", 0);
         av_dict_set(&o, "protocol_whitelist", "crypto,https", 0);
+        // Start at the earliest available live segment to build a safety reserve.
+        av_dict_set(&o, "live_start_index", "0", 0);
         int ret = avformat_open_input(&f, s.url.c_str(), av_find_input_format("hls"), &o);
         av_dict_free(&o);
         if (ret < 0 || avformat_find_stream_info(f, nullptr) < 0)
@@ -406,6 +453,10 @@ struct Media {
         if (vi < 0)
             return false;
         auto vp = f->streams[vi]->codecpar;
+        if (!vitaVideoSize(vp->width, vp->height)) {
+            resolutionRejected = true;
+            return false;
+        }
         if (vp->codec_id == AV_CODEC_ID_HEVC &&
             (!experimentalHEVC || vp->width > 854 || vp->height > 480 ||
              (vp->format != AV_PIX_FMT_NONE && vp->format != AV_PIX_FMT_YUV420P &&
@@ -431,8 +482,11 @@ struct Media {
         }
         video = decoder(vi);
         audio = decoder(ai);
-        if (!video || video->width > 1280 || video->height > 720)
+        if (!video) return false;
+        if (!vitaVideoSize(video->width, video->height)) {
+            resolutionRejected = true;
             return false;
+        }
         if (audio)
             logmsg("Traccia " + to_string(ai) + " " + avcodec_get_name(audio->codec_id));
         return true;

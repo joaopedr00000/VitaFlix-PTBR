@@ -288,7 +288,7 @@ struct Resolver {
             return false;
         auto v = variant(rep.url, rep.data, target, codes[t.src]);
         if (v.url.empty()) {
-            stream.error = tr("Nessuna qualità fino a 720p");
+            stream.error = tr("Nessuna qualità fino a 544p");
             return false;
         }
         if (v.url == rep.url && v.manifest.empty())

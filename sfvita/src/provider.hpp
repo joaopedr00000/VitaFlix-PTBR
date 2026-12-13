@@ -343,7 +343,12 @@ bool audioMatch(string l, const string &code) {
            (code == "es" && (l == "esp" || l == "spa")) || (code == "de" && (l == "ger" || l == "deu")) ||
            (code == "pl" && l == "pol") || (code == "pt" && (l == "por" || l == "pob"));
 }
+constexpr int maxVideoWidth = 960, maxVideoHeight = 544;
+bool vitaVideoSize(int w, int h) {
+    return w > 0 && h > 0 && w <= maxVideoWidth && h <= maxVideoHeight;
+}
 Stream variant(string base, const string &data, int target, string preferred = "it") {
+    target = min(target, maxVideoHeight);
     Stream st;
     if (data.rfind("#EXTM3U", 0))
         return st;
@@ -362,7 +367,7 @@ Stream variant(string base, const string &data, int target, string preferred = "
         int w = 0, h = 0;
         auto off = v.find("RESOLUTION=");
         if (off != string::npos &&
-            (sscanf(v.c_str() + off, "RESOLUTION=%dx%d", &w, &h) != 2 || h > 720 || w > 1280))
+            (sscanf(v.c_str() + off, "RESOLUTION=%dx%d", &w, &h) != 2 || !vitaVideoSize(w, h)))
             continue;
         const bool hevc = v.find("hvc1") != string::npos || v.find("hev1") != string::npos;
         if (hevc && (!experimentalHEVC || h > 480 || w > 854 || !h || !w))

@@ -53,6 +53,15 @@ int main() {
                      "854x480\nb.m3u8\n",
                      720, "es");
     assert(x.url == "https://test.invalid/b.m3u8");
+    auto capped = variant("https://test.invalid/master.m3u8",
+        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhigh.m3u8\n"
+        "#EXT-X-STREAM-INF:RESOLUTION=960x544\nnative.m3u8\n"
+        "#EXT-X-STREAM-INF:RESOLUTION=854x480\nlow.m3u8\n",720);
+    assert(capped.url == "https://test.invalid/native.m3u8");
+    assert(variant("https://test.invalid/master.m3u8",
+        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhigh.m3u8\n",720).url.empty());
+    assert(vitaVideoSize(960,544) && !vitaVideoSize(1280,720) && !vitaVideoSize(960,545));
+    assert(Download::limit == 28u * 1024 * 1024);
     string payload = "header";
     for (int i = 0; i < 9; i++) {
         payload += string("\x47\x40\x01\x10", 4);

@@ -305,3 +305,8 @@ Experimental 0.6.2 PT-BR: [download the pre-release](https://github.com/joaopedr
 - HEVC remains opt-in and experimental (8-bit, up to 480p). H.264 hardware playback remains the default.
 
 Sources: [IPTV-org](https://github.com/iptv-org/iptv), [CatTV](https://github.com/SamuelSantos-R/cattv-playlist), [Pluto playlist](https://github.com/BuddyChewChew/app-m3u-generator), [Runtime playlist](https://github.com/josemtocco/m3u-fast-br), [Broadcast Atlas](https://broadcastatlas.com/official/br). Direct public broadcaster links serve as fallback. External playlist links are not an endorsement or a guarantee of rights. Use only streams you are authorized to access. New sources have not yet been validated on a physical Vita.
+
+
+### 0.6.3: estabilidade das transmissões
+
+O buffer inicial oferece 20, 30 (padrão), 45 e 60 segundos. O cache de segmentos HLS comprimidos foi ampliado para 28 MiB, com até 32 segmentos prontos e pré-carregamento também em playlists ao vivo. A reserva real depende da janela da transmissão, bitrate, memória e rede; não é possível garantir ausência de pausas. A reprodução ao vivo começa mais atrás da borda ao vivo. A resolução de vídeo fica limitada a 960×544; playlists 720p/1080p são ignoradas quando há alternativa e streams exclusivamente superiores são rejeitados. Não há transcodificação no console. HEVC continua limitado a 480p.

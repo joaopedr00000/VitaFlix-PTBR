@@ -41,7 +41,7 @@ void systemLocale() {
     logmsg("System language " + to_string(id) + " result=" + to_string(r));
 }
 
-const int qualityOptions[] = {360, 480, 720, 480}, reserveOptions[] = {5, 10, 18};
+const int qualityOptions[] = {360, 480, 544, 544}, reserveOptions[] = {20, 30, 45, 60};
 struct Options {
     int provider = IT, quality = 1, reserve = 1, touch = 1, stats = 0, hevc = 0;
 } config;
@@ -70,7 +70,7 @@ void loadConfig() {
         firstChoice = false;
     }
     field("quality", config.quality, 4);
-    field("reserve", config.reserve, 3);
+    field("reserve", config.reserve, 4);
     field("touch", config.touch, 2);
     field("stats", config.stats, 2);
     field("hevc", config.hevc, 2);
@@ -94,7 +94,7 @@ void changeOption(int dir) {
         cycle(config.quality, 4);
         break;
     case 2:
-        cycle(config.reserve, 3);
+        cycle(config.reserve, 4);
         break;
     case 3:
         cycle(config.touch, 2);
@@ -116,7 +116,7 @@ void optionsView() {
     string rows[] = {tr("Provider"), tr("Qualità preferita"), tr("Buffer iniziale"), tr("Comandi touch"),
                      tr("Statistiche video"), tr("HEVC sperimentale")};
     int i = config.provider;
-    string values[] = {labels[i] + "    /    " + names[i], config.quality == 3 ? tr("Auto") + " (480p)" : to_string(qualityOptions[config.quality]) + "p",
+    string values[] = {labels[i] + "    /    " + names[i], config.quality == 3 ? tr("Auto") + " (544p max)" : to_string(qualityOptions[config.quality]) + "p",
                        to_string(reserveOptions[config.reserve]) + " s",
                        tr(config.touch ? "Attivi" : "Disattivati"),
                        tr(config.stats ? "Attivi" : "Disattivati"),

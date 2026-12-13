@@ -3,7 +3,7 @@
 // 1,024 stereo samples per hardware submission. Only successfully submitted
 // PCM advances the playback clock. Seeking invalidates an in-flight block.
 struct AudioSink {
-    static constexpr int block = 1024, capacity = 48000 * 5;
+    static constexpr int block = 1024, capacity = 48000 * 8;
     Mutex m;
     Thread worker = nullptr;
     vector<int16_t> ring;
@@ -182,7 +182,7 @@ struct HW {
     bool init(int width, int height) {
         w = width;
         h = height;
-        if (w < 64 || h < 64 || w > 1280 || h > 720)
+        if (w < 64 || h < 64 || !vitaVideoSize(w, h))
             return false;
         SceVideodecQueryInitInfoHwAvcdec info = {sizeof(info), unsigned((w + 15) & ~15),
                                                  unsigned((h + 15) & ~15), 4, 1};
