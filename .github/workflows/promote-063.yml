@@ -1,0 +1,48 @@
+name: Promote tested VitaFlix 0.6.3
+on:
+  push:
+    branches: ['release/promote-0.6.3']
+    paths: ['.github/workflows/promote-063.yml']
+permissions:
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: joaopedr00000/VitaFlix-PTBR
+    steps:
+      - name: Verify and promote existing release without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/releases/tags/v0.6.3-ptbr" > before.json
+          jq -e '.id == 480893839 and .draft == false and any(.assets[]; .name == "VitaFlix-0.6.3-PTBR.vpk" and .size == 5653864)' before.json
+          cat > notes.md <<'EOF'
+          ## VitaFlix 0.6.3 PT-BR — versão estável
+
+          Esta versão comunitária traz a interface em português brasileiro e melhorias de estabilidade nas transmissões. A mesma build anteriormente disponibilizada para testes foi aprovada pelo mantenedor do fork e promovida sem recompilar ou substituir o VPK.
+
+          ### Novidades
+          - Interface, menus, controles e overlay em português brasileiro, com seleção automática pelo idioma do sistema.
+          - Buffer de 20, 30, 45 ou 60 segundos (30 s por padrão), pré-carregamento de segmentos HLS ao vivo e cache comprimido de até 28 MiB.
+          - Resolução máxima de 960 × 544, respeitando a tela do PS Vita. Transmissões exclusivamente acima do limite não são reproduzidas.
+          - Mais tentativas de recuperação de segmentos após falhas de conexão.
+          - Grupo Brasil com catálogo combinado, categorias, deduplicação, cache, importação M3U e guia XMLTV local.
+          - Otimizações de cópia de frames e renderização. A aceleração H.264 por hardware permanece disponível.
+          - HEVC/H.265 por software continua experimental, opcional, desativado por padrão e limitado a 480p/8 bits.
+
+          ### Instalação
+          Baixe o VPK e instale pelo VitaShell. O pacote mantém o título do aplicativo e pode atualizar a instalação anterior. O arquivo SHA-256 acompanha o instalador.
+
+          A reserva efetiva depende da rede e da janela HLS do provedor. Utilize somente transmissões às quais tenha acesso autorizado. A disponibilidade de canais varia.
+
+          **Validação:** compilação e integridade do VPK aprovadas pelo GitHub Actions; teste de uso aprovado pelo mantenedor do fork. O HEVC permanece experimental.
+
+          **Créditos:** SancioPanza88 e todos os colaboradores do VitaFlix original. Obrigado pelo projeto e pela oportunidade de contribuir!
+          EOF
+          gh release edit v0.6.3-ptbr --repo "$GH_REPO" --prerelease=false --latest --title "VitaFlix 0.6.3 PT-BR" --notes-file notes.md
+          gh api "repos/$GH_REPO/releases/tags/v0.6.3-ptbr" > after.json
+          jq -e '.id == 480893839 and .prerelease == false and .draft == false' after.json
+          diff <(jq -S '[.assets[]|{id,name,size}]|sort_by(.id)' before.json) <(jq -S '[.assets[]|{id,name,size}]|sort_by(.id)' after.json)
+          echo "Existing tested VPK preserved; stable release confirmed."
