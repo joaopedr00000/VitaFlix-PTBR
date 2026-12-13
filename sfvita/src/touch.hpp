@@ -141,6 +141,11 @@ void touchAction(int x, int y, int dx, int dy) {
         input(tab == 3 ? SCE_CTRL_TRIANGLE : SCE_CTRL_SELECT);
         return;
     }
+    if (brazilSource(source) && (tab == 0 || tab == 2) && y >= 320 && y < 355) {
+        brCategory = (brCategory + 1) % brazilCategoryCount;
+        openTab(tab);
+        return;
+    }
     if (y >= 355 && y < 514 && x >= 31 && x < 935) {
         int first = max(0, min(pos - 2, int(page.list.size()) - 8));
         int i = first + (x - 31) / 113;

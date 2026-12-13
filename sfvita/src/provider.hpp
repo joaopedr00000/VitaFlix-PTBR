@@ -7,6 +7,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
+#include <ctime>
+#include <sys/stat.h>
 #include <string>
 #include <vector>
 #include <deque>
@@ -339,7 +341,7 @@ bool audioMatch(string l, const string &code) {
     return l == code || l.rfind(code + "-", 0) == 0 || (code == "it" && l == "ita") ||
            (code == "en" && l == "eng") || (code == "fr" && (l == "fre" || l == "fra")) ||
            (code == "es" && (l == "esp" || l == "spa")) || (code == "de" && (l == "ger" || l == "deu")) ||
-           (code == "pl" && l == "pol");
+           (code == "pl" && l == "pol") || (code == "pt" && (l == "por" || l == "pob"));
 }
 Stream variant(string base, const string &data, int target, string preferred = "it") {
     Stream st;

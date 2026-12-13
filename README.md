@@ -292,3 +292,16 @@ FFmpeg is used under the LGPL 2.1 or later. Its complete source, the build chang
 VitaFlix is an independent homebrew project. It is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any content provider listed above. "PlayStation" and "PS Vita" are trademarks of Sony Interactive Entertainment Inc.
 
 VitaFlix hosts no media. Catalog text and artwork belong to their respective owners. You are responsible for making sure that you have the right to access any content you play and that your use complies with the laws of your country.
+
+
+## VitaFlix Brasil (community fork)
+
+Experimental 0.6.2 PT-BR: [download the pre-release](https://github.com/joaopedr00000/VitaFlix-PTBR/releases). The Brazilian provider group includes VitaFlix Brasil (combined), IPTV-org Brasil, CatTV Brasil, Pluto TV Brasil, Runtime Brasil, Broadcast Atlas BR and a personal M3U list. Public FAST/free-to-air sources are external and availability, authorization and regional restrictions may change. No geo-bypass, DRM workaround or subscription bypass is implemented.
+
+- Select a Brazilian provider in the provider picker. Portuguese (Brazil) system locale defaults to VitaFlix Brasil on first configuration.
+- Hold SELECT and press left/right on Home or Live TV to cycle categories, or tap the category line. Search also matches channel name and category.
+- Copy a legally accessible UTF-8 M3U list to `ux0:data/streamflix/iptv.m3u` via VitaShell, then select Minha lista M3U. Only HTTPS HLS-compatible streams are supported. Copy an optional uncompressed XMLTV guide to `ux0:data/streamflix/epg.xml` (max 13 MB) for current programme text, matched by tvg-id. No personal list or guide is uploaded.
+- Public playlists are cached for 15 minutes and refreshed during browsing; stale cache may be used on network failure. Duplicate channel names are merged in the combined view. Selected channels are probed by the existing HLS resolver; not every channel is probed in advance. Auto quality is a conservative 480p target, not adaptive bitrate switching.
+- HEVC remains opt-in and experimental (8-bit, up to 480p). H.264 hardware playback remains the default.
+
+Sources: [IPTV-org](https://github.com/iptv-org/iptv), [CatTV](https://github.com/SamuelSantos-R/cattv-playlist), [Pluto playlist](https://github.com/BuddyChewChew/app-m3u-generator), [Runtime playlist](https://github.com/josemtocco/m3u-fast-br), [Broadcast Atlas](https://broadcastatlas.com/official/br). Direct public broadcaster links serve as fallback. External playlist links are not an endorsement or a guarantee of rights. Use only streams you are authorized to access. New sources have not yet been validated on a physical Vita.

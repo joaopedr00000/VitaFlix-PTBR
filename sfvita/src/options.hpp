@@ -2,7 +2,7 @@
 #include <psp2/apputil.h>
 #include <psp2/system_param.h>
 int defaultProvider() {
-    return (uiLanguage == PL || uiLanguage == PT_BR) ? EN : uiLanguage;
+    return uiLanguage == PT_BR ? BR_ALL : uiLanguage == PL ? EN : uiLanguage;
 }
 string systemCode() {
     return uiLanguage == PL ? "pl" : uiLanguage == PT_BR ? "pt-BR" : codes[uiLanguage];
@@ -41,7 +41,7 @@ void systemLocale() {
     logmsg("System language " + to_string(id) + " result=" + to_string(r));
 }
 
-const int qualityOptions[] = {360, 480, 720}, reserveOptions[] = {5, 10, 18};
+const int qualityOptions[] = {360, 480, 720, 480}, reserveOptions[] = {5, 10, 18};
 struct Options {
     int provider = IT, quality = 1, reserve = 1, touch = 1, stats = 0, hevc = 0;
 } config;
@@ -69,7 +69,7 @@ void loadConfig() {
         field("provider", config.provider, COUNT);
         firstChoice = false;
     }
-    field("quality", config.quality, 3);
+    field("quality", config.quality, 4);
     field("reserve", config.reserve, 3);
     field("touch", config.touch, 2);
     field("stats", config.stats, 2);
@@ -91,7 +91,7 @@ void changeOption(int dir) {
 
         break;
     case 1:
-        cycle(config.quality, 3);
+        cycle(config.quality, 4);
         break;
     case 2:
         cycle(config.reserve, 3);
@@ -116,7 +116,7 @@ void optionsView() {
     string rows[] = {tr("Provider"), tr("Qualità preferita"), tr("Buffer iniziale"), tr("Comandi touch"),
                      tr("Statistiche video"), tr("HEVC sperimentale")};
     int i = config.provider;
-    string values[] = {labels[i] + "    /    " + names[i], to_string(qualityOptions[config.quality]) + "p",
+    string values[] = {labels[i] + "    /    " + names[i], config.quality == 3 ? tr("Auto") + " (480p)" : to_string(qualityOptions[config.quality]) + "p",
                        to_string(reserveOptions[config.reserve]) + " s",
                        tr(config.touch ? "Attivi" : "Disattivati"),
                        tr(config.stats ? "Attivi" : "Disattivati"),

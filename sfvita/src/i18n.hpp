@@ -169,6 +169,18 @@ inline std::string tr(const char *key) {
         {"HEVC sperimentale", "Experimental HEVC", "HEVC experimental", "HEVC expérimental", "HEVC experimentell", "Eksperymentalny HEVC", "HEVC experimental"},
         {"HEVC disattivato o non compatibile (8 bit, 480p max)", "HEVC disabled or unsupported (8-bit, 480p max)", "HEVC desactivado o incompatible (8 bits, máx. 480p)", "HEVC désactivé ou incompatible (8 bits, 480p max.)", "HEVC deaktiviert oder inkompatibel (8 Bit, max. 480p)", "HEVC wyłączony lub nieobsługiwany (8 bitów, maks. 480p)", "HEVC desativado ou incompatível (8 bits, até 480p)"},
         {"HEVC software", "HEVC software", "HEVC por software", "HEVC logiciel", "HEVC Software", "HEVC programowo", "HEVC por software"},
+        {"Categorie", "Categories", "Categorías", "Catégories", "Kategorien", "Kategorie", "Categorias"},
+        {"Tutti i canali", "All channels", "Todos los canales", "Toutes les chaînes", "Alle Sender", "Wszystkie kanały", "Todos os canais"},
+        {"Notizie", "News", "Noticias", "Actualités", "Nachrichten", "Wiadomości", "Notícias"},
+        {"Sport", "Sports", "Deportes", "Sport", "Sport", "Sport", "Esportes"},
+        {"Bambini", "Kids", "Infantil", "Enfants", "Kinder", "Dzieci", "Infantil"},
+        {"Musica", "Music", "Música", "Musique", "Musik", "Muzyka", "Música"},
+        {"TV generalista", "General TV", "TV generalista", "TV généraliste", "Allgemein", "Ogólne", "TV aberta"},
+        {"Intrattenimento", "Entertainment", "Entretenimiento", "Divertissement", "Unterhaltung", "Rozrywka", "Entretenimento"},
+        {"Programma in onda", "Now playing", "En emisión", "En cours", "Jetzt läuft", "Teraz", "No ar"},
+        {"SELECT + frecce: categorie", "SELECT + arrows: categories", "SELECT + flechas: categorías", "SELECT + flèches : catégories", "SELECT + Pfeile: Kategorien", "SELECT + strzałki: kategorie", "SELECT + setas: categorias"},
+        {"Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Auto"},
+        {"Importa iptv.m3u in ux0:data/streamflix/", "Copy iptv.m3u to ux0:data/streamflix/", "Copia iptv.m3u a ux0:data/streamflix/", "Copiez iptv.m3u dans ux0:data/streamflix/", "iptv.m3u nach ux0:data/streamflix/ kopieren", "Skopiuj iptv.m3u do ux0:data/streamflix/", "Copie iptv.m3u para ux0:data/streamflix/"},
     };
     if (uiLanguage <= 0 || uiLanguage >= 7)
         return key;

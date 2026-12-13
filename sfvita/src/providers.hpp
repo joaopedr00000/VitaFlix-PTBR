@@ -228,7 +228,10 @@ Page episodesFor(const Feed &f, const string &body) {
     return p;
 }
 #include "channels.inc"
+#include "briptv.inc"
 Page fetch(Client &cli, const Feed &f, atomic<bool> *stop, int &status) {
+    if (brazilSource(f.src))
+        return fetchBrazil(cli, f, stop, status);
     if (liveSource(f.src))
         return fetchChannels(cli, f, stop, status);
     auto rep = cli.get(f.address(), stop, roots[f.src] + "/", 3200000, f.post());
@@ -377,6 +380,18 @@ struct Resolver {
     }
     void live() {
         string u;
+        if (brazilSource(t.src)) {
+            for (const auto &candidate : brazilURLs(c, t, stop)) {
+                if (stop && *stop) break;
+                if (playlist(candidate, "")) {
+                    if (stream.manifest.find("#EXTINF:") != string::npos &&
+                        !hasAny(stream.manifest, {"#EXT-X-ENDLIST"}))
+                        stream.manifest.clear();
+                    return;
+                }
+            }
+            return;
+        }
         auto r = c.get(roots[t.src], stop, "", 6500000);
         playlistItems(t.src, r.data, "", 1, t.slug, u);
         if (!u.empty() && playlist(u, "") && stream.manifest.find("#EXTINF:") != string::npos &&

@@ -19,6 +19,9 @@ void toast(string t) {
     until = SDL_GetTicks() + 3500;
 }
 int source = IT;
+int brCategory = 0;
+unsigned lastBrRefresh = 0;
+string brQuery() { return tab == 3 ? queryText : brazilSource(source) ? brazilCategoryKeys[brCategory] : ""; }
 #include "options.hpp"
 bool saved(const Title &item) {
     for (auto &t : favorites)
@@ -74,7 +77,8 @@ void openTab(int t) {
         auto data = load(assets + prefix(source) + cacheName[tab] + ".json");
         page = source == IT ? parse(data) : decodeTitles(data, source);
     }
-    requestPage({source, tab, 1, -1, queryText});
+    requestPage({source, tab, 1, -1, brQuery()});
+    if (brazilSource(source)) lastBrRefresh = SDL_GetTicks();
     loading = true;
 }
 void episodes(int season = -1) {
@@ -222,6 +226,7 @@ void browse() {
              35, white, 1);
         text(43, 213,
              loading    ? tr("Caricamento...")
+             : source == BR_CUSTOM && tab != 4 ? tr("Importa iptv.m3u in ux0:data/streamflix/")
              : tab == 4 ? tr("Premi quadrato su un titolo per salvarlo.")
              : tab == 3 ? tr("Nessun titolo trovato. Premi triangolo per cercare.")
                         : tr("Premi SELECT per riprovare."),
@@ -262,7 +267,8 @@ void browse() {
     pill(186, 270, 183, 40, panel);
     text(198, 281, saved(t) ? tr("QUAD.   Rimuovi") : tr("QUAD.   Preferiti"), 14, white, 1);
     text(34, 326,
-         tab == 0   ? tr("In evidenza")
+         brazilSource(source) && (tab == 0 || tab == 2) ? tr(brazilCategoryLabels[brCategory]) + "  /  " + tr("SELECT + frecce: categorie")
+         : tab == 0   ? tr("In evidenza")
          : tab == 3 ? tr("Risultati") + " / " + queryText
                     : tabs[tab],
          19, white, 1, 740);
@@ -379,6 +385,7 @@ void input(unsigned k) {
                 }
                 requested.clear();
                 queryText.clear();
+                brCategory = 0;
                 show = {};
                 readFav();
                 openTab(0);
@@ -456,6 +463,11 @@ void input(unsigned k) {
             play();
         return;
     }
+    if (mode == BROWSE && brazilSource(source) && (tab == 0 || tab == 2) && dx && (k & SCE_CTRL_SELECT)) {
+        brCategory = (brCategory + brazilCategoryCount + dx) % brazilCategoryCount;
+        openTab(tab);
+        return;
+    }
     if (lr) {
         int dest = tab + lr;
         while (!tabSupported((dest + 5) % 5))
@@ -500,7 +512,7 @@ void input(unsigned k) {
     if (next >= int(page.list.size()) && (tab > 0 || liveSource(source)) && tab < 4 && !loading &&
         pg < (liveSource(source) ? 120 : 20)) {
         loadingPage = pg + 1;
-        requestPage({source, tab, loadingPage, -1, queryText});
+        requestPage({source, tab, loadingPage, -1, brQuery()});
         loading = true;
     }
     pos = max(0, min(next, int(page.list.size()) - 1));
@@ -522,7 +534,7 @@ int main(int argc, char **argv) {
     sceIoMkdir("ux0:data/streamflix", 0777);
     if (auto f = fopen((save + "vita.log").c_str(), "w"))
         fclose(f);
-    logmsg("Avvio 0.6 VitaFlix");
+    logmsg("Avvio 0.6.2 VitaFlix Brasil");
     scePowerSetArmClockFrequency(444);
     sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
     SceNetInitParam np{malloc(2 << 20), 2 << 20, 0};
@@ -585,6 +597,8 @@ int main(int argc, char **argv) {
             press = prev & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_UP | SCE_CTRL_DOWN);
             repeat = now + 135;
         }
+        if ((press & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT)) && (pad.buttons & SCE_CTRL_SELECT))
+            press |= SCE_CTRL_SELECT;
         input(press);
         pollTouch();
         if (mode == PLAY) {
@@ -596,6 +610,12 @@ int main(int argc, char **argv) {
             continue;
         }
         receiveAnswers();
+        if (mode == BROWSE && brazilSource(source) && (tab == 0 || tab == 2) && !loading && pg == 1 &&
+            now - lastBrRefresh >= 15u * 60u * 1000u) {
+            lastBrRefresh = now;
+            requestPage({source, tab, 1, -1, brQuery()});
+            loading = true;
+        }
         SDL_SetRenderDrawColor(renderer, 9, 13, 20, 255);
         SDL_RenderClear(renderer);
         if (mode == CHOOSER)

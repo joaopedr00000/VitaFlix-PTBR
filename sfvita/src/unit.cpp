@@ -17,8 +17,18 @@ int main() {
     set<string> storage;
     for (int id = 0; id < COUNT; id++) {
         assert(storage.insert(prefix(id)).second);
-        assert(languageOf(id) < LANG_COUNT);
+        assert(languageOf(id) < LANG_COUNT || (brazilSource(id) && languageOf(id) == BR_ALL));
     }
+    assert(audioMatch("por","pt"));
+    auto br = brParse("#EXTM3U\n#EXTINF:-1 tvg-id=\"a.br\" group-title=\"News\",Canal A (720p)\nhttps://test.invalid/a.m3u8\n"
+                      "#EXTINF:-1 tvg-id=\"a.br\" group-title=\"Notícias\",Canal A (480p)\nhttps://test.invalid/b.m3u8\n"
+                      "#EXTINF:-1 group-title=\"Sports\",Canal B\nhttps://test.invalid/c.m3u8\n"
+                      "#EXTINF:-1,Insecure\nhttp://test.invalid/d.m3u8\n",BR_IPTV);
+    assert(br.size()==3 && brPage(BR_ALL,br,"",1).list.size()==2);
+    assert(brPage(BR_ALL,br,"@news",1).list.size()==1);
+    assert(brPage(BR_ALL,br,"noticias",1).list.size()==1);
+    assert(brEpoch("19700101030000 +0300")==0);
+    assert(brGuide("<tv><programme start=\"20260101000000 +0000\" stop=\"20260101010000 +0000\" channel=\"a.br\"><title>News</title></programme></tv>",brEpoch("20260101003000 +0000")).at("a.br")=="News");
     string unused;
     string example =
         "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\" group-title=\"Group\",One\nhttps://example.invalid/video.m3u8\n";

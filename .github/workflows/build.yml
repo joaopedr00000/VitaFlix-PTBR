@@ -43,32 +43,34 @@ jobs:
             done
             exit 1
           fi
-          test -s sfvita/VitaFlix-0.6.1-PTBR.vpk
-          unzip -t sfvita/VitaFlix-0.6.1-PTBR.vpk
+          test -s sfvita/VitaFlix-0.6.2-PTBR.vpk
+          unzip -t sfvita/VitaFlix-0.6.2-PTBR.vpk
           cd sfvita
-          sha256sum VitaFlix-0.6.1-PTBR.vpk > VitaFlix-0.6.1-PTBR.sha256
+          sha256sum VitaFlix-0.6.2-PTBR.vpk > VitaFlix-0.6.2-PTBR.sha256
       - name: Upload VPK
         uses: actions/upload-artifact@v4
         with:
-          name: VitaFlix-0.6.1-PTBR
+          name: VitaFlix-0.6.2-PTBR
           path: |
-            sfvita/VitaFlix-0.6.1-PTBR.vpk
-            sfvita/VitaFlix-0.6.1-PTBR.sha256
+            sfvita/VitaFlix-0.6.2-PTBR.vpk
+            sfvita/VitaFlix-0.6.2-PTBR.sha256
       - name: Publish experimental PT-BR pre-release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.6.1-ptbr
+          tag_name: v0.6.2-ptbr
           target_commitish: ${{ github.sha }}
-          name: VitaFlix 0.6.1 PT-BR
+          name: VitaFlix 0.6.2 PT-BR
           prerelease: true
           fail_on_unmatched_files: true
           files: |
-            sfvita/VitaFlix-0.6.1-PTBR.vpk
-            sfvita/VitaFlix-0.6.1-PTBR.sha256
+            sfvita/VitaFlix-0.6.2-PTBR.vpk
+            sfvita/VitaFlix-0.6.2-PTBR.sha256
           body: |
             Versão comunitária do VitaFlix, com português brasileiro automático conforme o idioma do sistema.
             - Interface, menus, controles e overlay traduzidos.
+            - Grupo Brasil: IPTV-org, CatTV, Pluto TV, Runtime, Broadcast Atlas e lista M3U local.
+            - Catálogo combinado, categorias, deduplicação, cache e guia XMLTV local; canais sujeitos à disponibilidade.
             - Otimização da cópia de frames e do desenho do vídeo.
             - HEVC experimental opcional, por software, até 480p/8 bits; desativado por padrão.
             - H.264 com aceleração nativa preservada.
