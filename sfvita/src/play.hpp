@@ -73,7 +73,7 @@ struct Player {
     unsigned waitingSince = 0;
     int intervalFrames = 0, prebuffer = 30;
     unsigned last = 0, hud = 0, begin = 0, interval = 0;
-    atomic<int> duration{0}, seek{-1}, state{0}, maxFrames{22}, sourceRate{25};
+    atomic<int> duration{0}, seek{-1}, state{0}, maxFrames{22}, sourceRate{25}, inputWidth{0}, inputHeight{0};
     atomic<bool> done{false}, ack{false}, hasAudio{false}, hardware{false}, hevc{false};
     bool paused = false, started = false, seeking = false, nv = true, stats = false, visible = false;
     string label, error, rateText;
@@ -98,6 +98,7 @@ struct Player {
         availableWindowMs = 0;
         cacheSaturated = false;
         duration = 0;
+        inputWidth = inputHeight = 0;
         seek = -1;
         state = 0;
         done = false;
@@ -168,7 +169,7 @@ struct Player {
         state = 1;
         Media m;
         if (!m.open(c, s)) {
-            error = tr(m.resolutionRejected ? "Nessuna qualità fino a 544p" : m.hevcRejected ? "HEVC disattivato o non compatibile (8 bit, 480p max)" :
+            error = tr(m.resolutionRejected ? "Risoluzione sorgente non supportata" : m.hevcRejected ? "HEVC disattivato o non compatibile (8 bit, 480p max)" :
                        "Flusso non disponibile o formato non supportato");
             logmsg(error);
             return;
@@ -180,7 +181,11 @@ struct Player {
         auto rate = av_guess_frame_rate(m.f, m.f->streams[m.vi], nullptr);
         sourceRate = rate.den && rate.num > 0 ? min(60, max(10, int(av_q2d(rate) + 0.5))) : 25;
         hevc = m.video->codec_id == AV_CODEC_ID_HEVC;
-        maxFrames = hevc ? 16 : 40;
+        inputWidth = width;
+        inputHeight = height;
+        maxFrames = hevc || !hardwareVideoSize(width,height) ? 16 : vitaVideoSize(width,height) ? 40 : 32;
+        auto fitted = fittedVideoSize(width,height);
+        logmsg("Output " + to_string(fitted.first) + "x" + to_string(fitted.second) + (vitaVideoSize(width,height) ? " native" : " downscale"));
         logmsg("Video " + to_string(width) + "x" + to_string(height) +
                " fps=" + to_string(sourceRate.load()));
         HW hw;
@@ -235,18 +240,32 @@ struct Player {
             if (re.n == 5 && !publish())
                 re.n = 0;
         };
+        VideoScaler softwareScaler;
         auto video = [&](AVFrame *f) {
             int w = f->width, h = f->height;
             if (hevc && (w > 854 || h > 480))
                 return;
-            if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || !vitaVideoSize(w, h) || (w & 1) || (h & 1) || !reserve())
+            if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || !sourceVideoSize(w, h) || (w & 1) || (h & 1) || !reserve())
                 return;
+            inputWidth = w;
+            inputHeight = h;
+            auto fitted = fittedVideoSize(w,h);
             auto &slot = frames[produced % N];
-            if (!slot.prepare(w, h, false))
+            if (!slot.prepare(fitted.first, fitted.second, false))
                 return;
             slot.ms = m.timeMs(m.vi, f->best_effort_timestamp);
             if (slot.ms < target)
                 return;
+            if (!vitaVideoSize(w,h)) {
+                const uint8_t *src[4] = {f->data[0], f->data[1], f->data[2], nullptr};
+                size_t y = size_t(slot.w)*slot.h;
+                uint8_t *dst[4] = {slot.p,slot.p+y,slot.p+y+y/4,nullptr};
+                int pitch[4] = {slot.w,slot.w/2,slot.w/2,0};
+                if (!softwareScaler.scale(src,f->linesize,w,h,AVPixelFormat(f->format),dst,pitch,slot.w,slot.h))
+                    return;
+                commit(slot);
+                return;
+            }
             auto dst = slot.p;
             for (int a = 0; a < 3; a++) {
                 const int n = a ? w / 2 : w, rows = a ? h / 2 : h;
@@ -557,6 +576,8 @@ struct Player {
                                      : tr("Stereo 48 kHz"));
             if (aheadMs >= 0 && aheadMs < 1000000)
                 s += "    " + tr("Buffer") + " " + to_string(aheadMs.load() / 1000) + " s";
+            if (w > 0 && h > 0 && (inputWidth > w || inputHeight > h))
+                s += "    " + to_string(inputHeight.load()) + "p > " + to_string(h) + "p";
             int size = width(s, 16, 1);
             pill(932 - size - 22, 18, size + 26, 37, ink);
             text(945 - size - 22, 26, s, 16, aqua, 1);

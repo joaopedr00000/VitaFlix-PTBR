@@ -178,11 +178,13 @@ struct HW {
     SceUID block = -1;
     int w = 0, h = 0;
     void *es = nullptr;
+    Frame decodeScratch;
+    VideoScaler scaler;
     static constexpr auto type = SCE_VIDEODEC_TYPE_HW_AVCDEC;
     bool init(int width, int height) {
         w = width;
         h = height;
-        if (w < 64 || h < 64 || !vitaVideoSize(w, h))
+        if (!hardwareVideoSize(w, h))
             return false;
         SceVideodecQueryInitInfoHwAvcdec info = {sizeof(info), unsigned((w + 15) & ~15),
                                                  unsigned((h + 15) & ~15), 4, 1};
@@ -235,6 +237,8 @@ struct HW {
         free(es);
         es = nullptr;
         ctrl = {};
+        decodeScratch.release();
+        scaler.reset();
     }
     ~HW() { close(); }
     int push(AVPacket *p, Frame &out, int ms) {
@@ -242,16 +246,18 @@ struct HW {
         if (!p)
             return 0;
 #endif
-        if (!out.prepare(w, h, true))
+        bool downscale = !vitaVideoSize(w,h);
+        Frame &decodedFrame = downscale ? decodeScratch : out;
+        if (!decodedFrame.prepare(w, h, true))
             return -1;
         SceAvcdecPicture picture{};
         picture.size = sizeof(picture);
         auto &frame = picture.frame;
         frame.pixelType = SCE_AVCDEC_PIXELFORMAT_YUV420_PACKED_RASTER;
-        frame.framePitch = frame.frameWidth = frame.horizontalSize = out.pitch;
-        frame.frameHeight = frame.verticalSize = out.rows;
-        frame.pPicture[0] = out.p;
-        frame.pPicture[1] = out.p + out.pitch * out.rows;
+        frame.framePitch = frame.frameWidth = frame.horizontalSize = decodedFrame.pitch;
+        frame.frameHeight = frame.verticalSize = decodedFrame.rows;
+        frame.pPicture[0] = decodedFrame.p;
+        frame.pPicture[1] = decodedFrame.p + decodedFrame.pitch * decodedFrame.rows;
         SceAvcdecPicture *ptr = &picture;
         SceAvcdecArrayPicture batch = {0, 1, &ptr};
         // MPEG timestamps use 90 kHz. Zero is reserved here to detect
@@ -282,6 +288,15 @@ struct HW {
             return ret;
         if (!batch.numOfOutput)
             return 0;
+        if (downscale) {
+            auto size = fittedVideoSize(w,h);
+            if (!out.prepare(size.first,size.second,true)) return -1;
+            const uint8_t *src[4] = {decodedFrame.p, decodedFrame.p + decodedFrame.pitch * decodedFrame.rows, nullptr,nullptr};
+            int stride[4] = {decodedFrame.pitch,decodedFrame.pitch,0,0};
+            uint8_t *dst[4] = {out.p,out.p+out.pitch*out.rows,nullptr,nullptr};
+            int pitch[4] = {out.pitch,out.pitch,0,0};
+            if (!scaler.scale(src,stride,w,h,AV_PIX_FMT_NV12,dst,pitch,out.w,out.h)) return -1;
+        }
         auto pts = picture.info.pts;
         uint64_t decoded = (uint64_t(pts.upper) << 32) | pts.lower;
         out.ms = decoded && decoded <= 0x1FFFFFFFFULL ? int(decoded / 90) - 1 : -1;

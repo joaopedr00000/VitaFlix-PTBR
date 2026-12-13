@@ -347,6 +347,20 @@ constexpr int maxVideoWidth = 960, maxVideoHeight = 544;
 bool vitaVideoSize(int w, int h) {
     return w > 0 && h > 0 && w <= maxVideoWidth && h <= maxVideoHeight;
 }
+bool sourceVideoSize(int w, int h) {
+    return w >= 2 && h >= 2 && w <= 1920 && h <= 1080;
+}
+bool hardwareVideoSize(int w, int h) {
+    return w >= 64 && h >= 64 && w <= 1280 && h <= 720;
+}
+// Preserve aspect ratio, keep even chroma dimensions and never upscale.
+pair<int,int> fittedVideoSize(int w, int h) {
+    if (!sourceVideoSize(w,h)) return {0,0};
+    if (vitaVideoSize(w,h)) return {w & ~1,h & ~1};
+    if (int64_t(w)*maxVideoHeight >= int64_t(h)*maxVideoWidth)
+        return {maxVideoWidth, max(2, int(int64_t(h)*maxVideoWidth/w)&~1)};
+    return {max(2, int(int64_t(w)*maxVideoHeight/h)&~1), maxVideoHeight};
+}
 Stream variant(string base, const string &data, int target, string preferred = "it") {
     target = min(target, maxVideoHeight);
     Stream st;
@@ -357,7 +371,7 @@ Stream variant(string base, const string &data, int target, string preferred = "
         return st;
     }
     string chosen, line, group;
-    int best = 20000;
+    int best = 1000000;
     for (size_t i = 0; (i = data.find("#EXT-X-STREAM-INF:", i)) != string::npos;) {
         auto end = data.find('\n', i);
         if (end == string::npos)
@@ -367,14 +381,18 @@ Stream variant(string base, const string &data, int target, string preferred = "
         int w = 0, h = 0;
         auto off = v.find("RESOLUTION=");
         if (off != string::npos &&
-            (sscanf(v.c_str() + off, "RESOLUTION=%dx%d", &w, &h) != 2 || !vitaVideoSize(w, h)))
+            (sscanf(v.c_str() + off, "RESOLUTION=%dx%d", &w, &h) != 2 || !sourceVideoSize(w, h)))
             continue;
         const bool hevc = v.find("hvc1") != string::npos || v.find("hev1") != string::npos;
         if (hevc && (!experimentalHEVC || h > 480 || w > 854 || !h || !w))
             continue;
-        int dist = (h ? abs(h - target) : 9000) * 2;
+        // Prefer native/SD variants, then known hardware-decodable HD, then unknown, then Full HD software.
+        int tier = !w || !h ? 2 : vitaVideoSize(w,h) ? 0 : hardwareVideoSize(w,h) ? 1 : 3;
+        int dist = tier * 100000 + (tier == 0 ? abs(h-target)*2 : h*2);
         if (experimentalHEVC && !hevc)
             ++dist;
+        if (v.find("av01") != string::npos || v.find("vp09") != string::npos ||
+            v.find("vp9") != string::npos) continue;
         if (dist < best) {
             best = dist;
             line = v;

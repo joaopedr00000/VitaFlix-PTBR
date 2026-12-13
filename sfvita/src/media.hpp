@@ -5,8 +5,23 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
 #include <libavutil/opt.h>
 }
+// Cached, bounded scaler: no allocation for already-native pictures.
+struct VideoScaler {
+    SwsContext *ctx = nullptr;
+    ~VideoScaler() { reset(); }
+    void reset() { sws_freeContext(ctx); ctx = nullptr; }
+    bool scale(const uint8_t *const src[4], const int stride[4], int sw, int sh,
+               AVPixelFormat fmt, uint8_t *const dst[4], const int pitch[4], int dw, int dh) {
+        if (!sourceVideoSize(sw,sh) || !vitaVideoSize(dw,dh) ||
+            (fmt != AV_PIX_FMT_NV12 && fmt != AV_PIX_FMT_YUV420P && fmt != AV_PIX_FMT_YUVJ420P))
+            return false;
+        ctx = sws_getCachedContext(ctx,sw,sh,fmt,dw,dh,fmt,SWS_FAST_BILINEAR,nullptr,nullptr,nullptr);
+        return ctx && sws_scale(ctx,src,stride,0,sh,dst,pitch)==dh;
+    }
+};
 atomic<bool> cancelled{false};
 // Download compressed HLS segments independently from the decoder. Each
 // track has its own cursor so separate audio cannot evict the video queue.
@@ -422,6 +437,8 @@ struct Media {
             return nullptr;
         }
         c->thread_count = 1;
+        if (par->codec_type == AVMEDIA_TYPE_VIDEO)
+            c->max_pixels = par->codec_id == AV_CODEC_ID_HEVC ? 864LL * 480 : 1920LL * 1088;
         if (par->codec_id == AV_CODEC_ID_H264)
             c->skip_loop_filter = AVDISCARD_ALL;
         if (avcodec_open2(c, d, nullptr) < 0)
@@ -453,7 +470,7 @@ struct Media {
         if (vi < 0)
             return false;
         auto vp = f->streams[vi]->codecpar;
-        if (!vitaVideoSize(vp->width, vp->height)) {
+        if (!sourceVideoSize(vp->width, vp->height) || (vp->width & 1) || (vp->height & 1)) {
             resolutionRejected = true;
             return false;
         }
@@ -483,7 +500,7 @@ struct Media {
         video = decoder(vi);
         audio = decoder(ai);
         if (!video) return false;
-        if (!vitaVideoSize(video->width, video->height)) {
+        if (!sourceVideoSize(video->width, video->height)) {
             resolutionRejected = true;
             return false;
         }

@@ -43,34 +43,35 @@ jobs:
             done
             exit 1
           fi
-          test -s sfvita/VitaFlix-0.6.3-PTBR.vpk
-          unzip -t sfvita/VitaFlix-0.6.3-PTBR.vpk
+          test -s sfvita/VitaFlix-0.6.4-PTBR.vpk
+          unzip -t sfvita/VitaFlix-0.6.4-PTBR.vpk
           cd sfvita
-          sha256sum VitaFlix-0.6.3-PTBR.vpk > VitaFlix-0.6.3-PTBR.sha256
+          sha256sum VitaFlix-0.6.4-PTBR.vpk > VitaFlix-0.6.4-PTBR.sha256
       - name: Upload VPK
         uses: actions/upload-artifact@v4
         with:
-          name: VitaFlix-0.6.3-PTBR
+          name: VitaFlix-0.6.4-PTBR
           path: |
-            sfvita/VitaFlix-0.6.3-PTBR.vpk
-            sfvita/VitaFlix-0.6.3-PTBR.sha256
+            sfvita/VitaFlix-0.6.4-PTBR.vpk
+            sfvita/VitaFlix-0.6.4-PTBR.sha256
       - name: Publish experimental PT-BR pre-release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.6.3-ptbr
+          tag_name: v0.6.4-ptbr
           target_commitish: ${{ github.sha }}
-          name: VitaFlix 0.6.3 PT-BR
+          name: VitaFlix 0.6.4 PT-BR
           prerelease: true
           fail_on_unmatched_files: true
           files: |
-            sfvita/VitaFlix-0.6.3-PTBR.vpk
-            sfvita/VitaFlix-0.6.3-PTBR.sha256
+            sfvita/VitaFlix-0.6.4-PTBR.vpk
+            sfvita/VitaFlix-0.6.4-PTBR.sha256
           body: |
             Versão comunitária do VitaFlix, com português brasileiro automático conforme o idioma do sistema.
             - Interface, menus, controles e overlay traduzidos.
             - Buffer de 20/30/45/60 s (30 s padrão), prefetch IPTV ao vivo, cache comprimido até 28 MiB.
-            - Limite de resolução 960x544; streams exclusivamente superiores são rejeitados, sem transcodificação.
+            - Downscale automático para até 960x544 quando não houver variante nativa/SD.
+            - H.264 até 720p pelo decoder Vita, 1080p por software como fallback experimental; HEVC continua limitado a 480p.
             - Mais tentativas de recuperação de segmentos HLS.
             - Grupo Brasil: IPTV-org, CatTV, Pluto TV, Runtime, Broadcast Atlas e lista M3U local.
             - Catálogo combinado, categorias, deduplicação, cache e guia XMLTV local; canais sujeitos à disponibilidade.

@@ -59,7 +59,26 @@ int main() {
         "#EXT-X-STREAM-INF:RESOLUTION=854x480\nlow.m3u8\n",720);
     assert(capped.url == "https://test.invalid/native.m3u8");
     assert(variant("https://test.invalid/master.m3u8",
-        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhigh.m3u8\n",720).url.empty());
+        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhigh.m3u8\n",720).url == "https://test.invalid/high.m3u8");
+    assert(variant("https://test.invalid/master.m3u8",
+        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nfull.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhd.m3u8\n",544).url == "https://test.invalid/hd.m3u8");
+    assert(variant("https://test.invalid/master.m3u8",
+        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=3840x2160\nuhd.m3u8\n",544).url.empty());
+    assert(fittedVideoSize(1280,720)==make_pair(960,540));
+    assert(fittedVideoSize(1920,1080)==make_pair(960,540));
+    assert(fittedVideoSize(640,360)==make_pair(640,360));
+    assert(fittedVideoSize(720,720)==make_pair(544,544));
+    for (auto fmt : {AV_PIX_FMT_NV12, AV_PIX_FMT_YUV420P}) {
+        vector<uint8_t> in(1280*720*3/2,128), out(960*540*3/2+64,0xA5);
+        const uint8_t *src[4] = {in.data(),in.data()+1280*720,fmt==AV_PIX_FMT_NV12?nullptr:in.data()+1280*720*5/4,nullptr};
+        uint8_t *dst[4] = {out.data(),out.data()+960*540,fmt==AV_PIX_FMT_NV12?nullptr:out.data()+960*540*5/4,nullptr};
+        int stride[4] = {1280,fmt==AV_PIX_FMT_NV12?1280:640,fmt==AV_PIX_FMT_NV12?0:640,0};
+        int pitch[4] = {960,fmt==AV_PIX_FMT_NV12?960:480,fmt==AV_PIX_FMT_NV12?0:480,0};
+        VideoScaler scaler;
+        assert(scaler.scale(src,stride,1280,720,fmt,dst,pitch,960,540));
+        assert(out[0]>=126 && out[0]<=130 && out[960*540]>=126 && out[960*540]<=130);
+        assert(all_of(out.end()-64,out.end(),[](uint8_t v){return v==0xA5;}));
+    }
     assert(vitaVideoSize(960,544) && !vitaVideoSize(1280,720) && !vitaVideoSize(960,545));
     assert(Download::limit == 28u * 1024 * 1024);
     string payload = "header";

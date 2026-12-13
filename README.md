@@ -310,3 +310,8 @@ Sources: [IPTV-org](https://github.com/iptv-org/iptv), [CatTV](https://github.co
 ### 0.6.3: estabilidade das transmissões
 
 O buffer inicial oferece 20, 30 (padrão), 45 e 60 segundos. O cache de segmentos HLS comprimidos foi ampliado para 28 MiB, com até 32 segmentos prontos e pré-carregamento também em playlists ao vivo. A reserva real depende da janela da transmissão, bitrate, memória e rede; não é possível garantir ausência de pausas. A reprodução ao vivo começa mais atrás da borda ao vivo. A resolução de vídeo fica limitada a 960×544; playlists 720p/1080p são ignoradas quando há alternativa e streams exclusivamente superiores são rejeitados. Não há transcodificação no console. HEVC continua limitado a 480p.
+
+
+### 0.6.4 experimental: downscale automático
+
+Quando não há variante compatível com a tela, o seletor aceita H.264 até 720p preferencialmente por hardware e tenta até 1080p por software como último recurso experimental. A imagem é reduzida antes da fila de apresentação para no máximo 960×544, mantendo proporção (16:9 resulta em 960×540). Streams menores não são ampliados pelo scaler. A taxa de download e o custo da decodificação continuam correspondendo à resolução de origem. HEVC continua limitado a 480p. O buffer da 0.6.3 foi preservado. A versão estável anterior permanece disponível.
