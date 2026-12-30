@@ -1,4 +1,5 @@
 #include "media.hpp"
+#include "captions.hpp"
 #include <cassert>
 #include "test_en.inc"
 #include "test_pt.inc"

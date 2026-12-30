@@ -347,7 +347,7 @@ void browse() {
         fade(490, 62, 153, 285, false, 255, 0);
         fade(490, 259, 470, 90, true, 0, 255);
     }
-    text(34, 80, names[browsing] + "    /    " + labels[browsing] + "    /    0.6.6", 14, aqua, 1);
+    text(34, 80, names[browsing] + "    /    " + labels[browsing] + "    /    0.6.7", 14, aqua, 1);
     string spec = string(liveSource(browsing) ? tr("TV in diretta")
                          : t.tv             ? tr("Serie TV")
                                             : tr("Film")) +
@@ -531,14 +531,24 @@ void input(unsigned k) {
         return;
     }
     if (mode == PLAY) {
+        if (player.pendingSource >= 0 && !o) return;
+        if (k & SCE_CTRL_SELECT) {
+            player.menu = player.menu == Player::Hidden ? Player::Options : Player::Hidden;
+            player.menuRow = 0;
+            player.hud = SDL_GetTicks() + 2200;
+            return;
+        }
+        if (player.menu != Player::Hidden) {
+            int count = player.menuCount();
+            if (o) player.menuBack();
+            else if (dy && count) player.menuRow = (player.menuRow + dy + count) % count;
+            else if (x) player.menuSelect();
+            return;
+        }
         if (o) {
             player.end();
             mode = back;
             return;
-        }
-        if (k & SCE_CTRL_SELECT) {
-            player.stats = !player.stats;
-            player.hud = SDL_GetTicks() + 1700;
         }
         if (x || k & SCE_CTRL_START) {
             if (player.finished()) {
@@ -658,7 +668,7 @@ int main(int argc, char **argv) {
     sceIoMkdir("ux0:data/streamflix", 0777);
     if (auto f = fopen((save + "vita.log").c_str(), "w"))
         fclose(f);
-    logmsg("Avvio 0.6.6 VitaFlix PT-BR");
+    logmsg("Avvio 0.6.7 VitaFlix PT-BR");
     scePowerSetArmClockFrequency(444);
     sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
     SceNetInitParam np{malloc(2 << 20), 2 << 20, 0};
@@ -721,7 +731,7 @@ int main(int argc, char **argv) {
             repeat = now + 135;
         }
         // Defer a single SELECT until release so PSVshell shortcuts never
-        // refresh the catalogue or toggle playback statistics.
+        // refresh the catalogue or open the playback menu.
         if (pad.buttons & SCE_CTRL_SELECT) {
             if (press & SCE_CTRL_SELECT) selectTap = true;
             press &= ~SCE_CTRL_SELECT;
@@ -772,10 +782,20 @@ int main(int argc, char **argv) {
             pill(460 - size / 2, 459, size + 40, 43, panel);
             text(480 - size / 2, 470, notice, 16, aqua, 1);
         }
+#ifdef UI_TEST
+        static int frames = 0;
+        if (uiLanguage == PT_BR && frames >= 29 && frames < 43) {
+            box(0, 0, 960, 544, ink);
+            if (frames < 32) player.drawMenu();
+            else {
+                player.captionText = player.captions.at(2000);
+                if (!player.captionText.empty()) player.drawCaption(false);
+            }
+        }
+#endif
         SDL_RenderPresent(renderer);
         sceGxmDisplayQueueFinish();
 #ifdef UI_TEST
-        static int frames = 0;
         frames++;
         if (frames == 5) {
             if (mode != CHOOSER)

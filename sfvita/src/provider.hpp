@@ -224,7 +224,7 @@ struct Client {
         curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
         curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
         curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-        curl_easy_setopt(c, CURLOPT_USERAGENT, "VitaFlix/0.6.6-PTBR");
+        curl_easy_setopt(c, CURLOPT_USERAGENT, "VitaFlix/0.6.7-PTBR");
         headers = curl_slist_append(nullptr, ("Accept-Language: " + lang + ",en;q=0.5").c_str());
         curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
@@ -356,8 +356,28 @@ string quoted(const string &x, size_t &pos) {
     return s;
 }
 #include "sc_request.inc"
+struct CaptionTrack {
+    string url, language, label;
+    string key() const { return language.empty() ? label : language; }
+};
+bool captionUrl(const string &u) {
+    return u.size() <= 4096 && u.find_first_of(" \r\n\t") == string::npos &&
+           !canonicalScUrl(origin(u)).empty();
+}
 struct Stream {
     string url, referer, error, manifest, language = "it";
+    vector<CaptionTrack> captions;
+    void addCaption(string base, string path, string code, string label) {
+        if (captions.size() >= 16 || path.empty() || path.size() > 4096 ||
+            (path.find("://") != string::npos && path.rfind("https://", 0) != 0)) return;
+        auto u = absolute(base, path);
+        if (!captionUrl(u)) return;
+        for (auto &track : captions) if (track.url == u) return;
+        for (char &c : code) c = tolower((unsigned char)c);
+        code = code.substr(0, 20);
+        if (label.empty()) label = code.empty() ? to_string(captions.size() + 1) : code;
+        captions.push_back({move(u), code, clean(label.substr(0, 80))});
+    }
 };
 bool audioMatch(string l, const string &code) {
     for (auto &c : l)
@@ -417,6 +437,18 @@ Stream variant(string base, const string &data, int target, string preferred = "
         }
     }
     st.url = chosen;
+    auto subGroup = part(line, "SUBTITLES=\"", "\"");
+    if (!chosen.empty() && !subGroup.empty()) {
+        for (size_t i = 0; (i = data.find("#EXT-X-MEDIA:", i)) != string::npos;) {
+            size_t j = data.find_first_of("\r\n", i);
+            auto entry = data.substr(i, j - i);
+            i = j;
+            if (entry.find("TYPE=SUBTITLES") != string::npos &&
+                part(entry, "GROUP-ID=\"", "\"") == subGroup)
+                st.addCaption(base, part(entry, "URI=\"", "\""), part(entry, "LANGUAGE=\"", "\""),
+                              part(entry, "NAME=\"", "\""));
+        }
+    }
     if (!group.empty() && !chosen.empty()) {
         string audio;
         int priority = 0;

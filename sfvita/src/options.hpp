@@ -180,7 +180,7 @@ void changeOption(int dir) {
 void optionsView() {
     image(logo, 30, 17, 54, 54);
     text(98, 24, tr("Impostazioni"), 30, white, 1);
-    text(357, 33, "VitaFlix 0.6.6 PT-BR", 16, muted, 1);
+    text(357, 33, "VitaFlix 0.6.7 PT-BR", 16, muted, 1);
     auto loc = tr("Sistema") + "   /   " + localeLabel(uiLanguage);
     text(916 - width(loc, 16, 1), 33, loc, 16, aqua, 1);
     box(35, 86, 890, 1, 0x263645);

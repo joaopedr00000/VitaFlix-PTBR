@@ -49,6 +49,55 @@ if (uiLanguage == PT_BR && frames >= 24) {
         input(SCE_CTRL_LTRIGGER);
         check(tab == 0 && tabs[0] == "TV ao vivo" && browsing == BR_ALL &&
               config.provider == BR_ALL && !page.list.empty(), "return to live TV via L");
+        mode = PLAY;
+        player.attempts.sources = {"https://one.example.org/stream", "https://two.example.org/stream"};
+        player.attempts.current = player.attempts.sources.front();
+        input(SCE_CTRL_SELECT);
+        input(SCE_CTRL_CROSS);
+        check(player.menu == Player::Sources && !player.menuCount(), "no access while resolving");
+        player.state = 2;
+        check(player.menuCount() == 2, "SELECT shows two playback sources");
+        input(SCE_CTRL_DOWN);
+        mode = BROWSE;
+    }
+    if (frames == 32) {
+        shot(12);
+        mode = PLAY;
+        input(SCE_CTRL_CIRCLE);
+        input(SCE_CTRL_DOWN);
+        input(SCE_CTRL_CROSS);
+        check(player.menu == Player::Subtitles && !player.menuCount(), "no subtitles on undeclared streams");
+        player.captionsReady = true;
+        player.captions.tracks = {{"https://fixture.invalid/pt.vtt", "pt-br", "Português (Brasil)"}};
+        touchAction(450, 221, 0, 0);
+        check(player.captions.requested == 0 && player.menu == Player::Hidden, "enable subtitles by touch");
+        mode = BROWSE;
+    }
+    if (frames == 43) {
+        shot(13);
+        mode = PLAY;
+        check(player.captions.at(2000) == "Teste de legendas em português." &&
+              player.captions.at(2000) == player.captions.at(2500) &&
+              player.captions.at(4500).empty() && !player.captions.at(1500).empty(), "captions, pause and seek");
+        input(SCE_CTRL_SELECT);
+        input(SCE_CTRL_DOWN);
+        input(SCE_CTRL_CROSS);
+        input(SCE_CTRL_UP);
+        input(SCE_CTRL_CROSS);
+        check(player.captions.requested == -1 && player.captions.at(2000).empty(), "disable subtitles");
+        player.captions.close();
+        input(SCE_CTRL_SELECT);
+        input(SCE_CTRL_UP);
+        input(SCE_CTRL_CROSS);
+        check(player.menu == Player::Hidden && player.stats, "stats remain accessible from SELECT");
+        player.visible = true;
+        touchAction(547, 509, 0, 0);
+        touchAction(460, 166, 0, 0);
+        touchAction(460, 223, 0, 0);
+        check(player.pendingSource == 1 && cancelled, "touch selects alternate source");
+        player.pendingSource = -1;
+        cancelled = false;
+        mode = BROWSE;
         exiting = true;
     }
     continue;

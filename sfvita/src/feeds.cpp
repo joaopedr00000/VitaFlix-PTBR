@@ -5,7 +5,8 @@ int main(int argc, char **argv) {
         return 9;
     setbuf(stdout, nullptr);
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    int src = atoi(argv[1]), tab = atoi(argv[2]), n = atoi(argv[3]), target = argc > 4 ? atoi(argv[4]) : 720;
+    bool noticeFixture = string(argv[1]) == "--notice-fixture";
+    int src = noticeFixture ? SUPERFLIX : atoi(argv[1]), tab = atoi(argv[2]), n = atoi(argv[3]), target = argc > 4 ? atoi(argv[4]) : 720;
     int seconds = argc > 6 ? atoi(argv[6]) : 10;
     if (src < 0 || src >= COUNT)
         return 9;
@@ -18,7 +19,7 @@ int main(int argc, char **argv) {
         f.q = (argc > 7 ? argv[7] : "test");
     if (src == SUPERFLIX && tab == 2 && argc > 7) f.q = argv[7];
     if (argc > 8) f.pg = max(1, atoi(argv[8]));
-    verify = string(argv[1]) == "--fixture";
+    verify = noticeFixture || string(argv[1]) == "--fixture";
     Page p;
     if (verify) {
         p.list.push_back(Title{1});
@@ -66,10 +67,15 @@ int main(int argc, char **argv) {
         return 0;
     }
     Media m;
-    if (!m.open(c, stream, liveSource(src))) {
+    if (!m.open(c, stream, liveSource(src), false, src == SUPERFLIX)) {
+        if (noticeFixture && m.shortNotice && !m.video && !m.audio) {
+            puts("PASS short HLS clip rejected before decoding");
+            return 0;
+        }
         puts("media open failed");
         return 4;
     }
+    if (noticeFixture) return 12;
     if (!m.audio) {
         puts("missing audio");
         return 5;

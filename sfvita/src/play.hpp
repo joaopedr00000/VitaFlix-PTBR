@@ -1,6 +1,7 @@
 #pragma once
 #include "ui.hpp"
 #include "output.hpp"
+#include "captions.hpp"
 #include <psp2/display.h>
 // Single producer and single consumer. Slots stay allocated across frames,
 // so the hardware writes straight into the display queue.
@@ -83,11 +84,126 @@ struct Player {
     int seasonNo = 0, quality = 480;
     bool showStats = false;
     PlaybackAttempts attempts;
+    Captions captions;
+    bool captionsReady = false;
+    string captionText;
+    enum Menu { Hidden, Options, Sources, Subtitles } menu = Hidden;
+    int menuRow = 0, pendingSource = -1;
+    static constexpr int menuX = 215, menuW = 530, menuY = 147, rowH = 53, rowsShown = 5;
+    // The worker publishes the source list when resolution ends. Never read
+    // its vectors while the resolver is still collecting candidates.
+    bool sourcesReady() const { return state.load() > 0 || done.load(); }
+    int menuCount() const {
+        if (menu == Options) return 3;
+        if (menu == Subtitles)
+            return captionsReady && !captions.tracks.empty() ? int(captions.tracks.size()) + 1 : 0;
+        return sourcesReady() ? int(attempts.sources.size()) : 0;
+    }
+    int menuFirst() const { return clamp(menuRow - 2, 0, max(0, menuCount() - rowsShown)); }
+    void menuBack() {
+        menuRow = menu == Subtitles ? 1 : 0;
+        menu = menu == Options ? Hidden : Options;
+        hud = SDL_GetTicks() + 2200;
+    }
+    void menuSelect() {
+        if (menu == Options) {
+            if (menuRow == 0) {
+                menu = Sources;
+                return;
+            }
+            if (menuRow == 1) {
+                menu = Subtitles;
+                menuRow = captions.requested + 1;
+                return;
+            }
+            stats = !stats;
+            menuBack();
+            return;
+        }
+        if (menu == Subtitles && menuRow < menuCount()) {
+            captions.position = clock;
+            captions.select(menuRow - 1);
+            menu = Hidden;
+            hud = SDL_GetTicks() + 1500;
+            return;
+        }
+        if (menu != Sources || menuRow >= menuCount()) return;
+        if (attempts.sources[menuRow] != attempts.current || finished()) {
+            // Request cancellation now. The UI joins only after the worker
+            // exits, so network cancellation never blocks menu input.
+            pendingSource = menuRow;
+            cancelled = true;
+            sound.play = false;
+        }
+        menu = Hidden;
+        hud = SDL_GetTicks() + 2200;
+    }
+    void drawMenu() const {
+        int n = menuCount(), first = menuFirst();
+        int bottom = menuY + clamp(n, 1, rowsShown) * rowH;
+        box(0, 0, 960, 544, ink, 156);
+        pill(menuX, menuY - 63, menuW, bottom - menuY + 122, panel, 13);
+        text(menuX + 23, menuY - 46, tr(menu == Options ? "Riproduzione" :
+             menu == Subtitles ? "Sottotitoli" : "Cambia fonte"), 22, white, 1);
+        if (n > rowsShown)
+            text(menuX + menuW - 101, menuY - 41, to_string(menuRow+1) + " / " + to_string(n), 16, aqua, 1);
+        if (!n) {
+            bool ready = menu == Subtitles ? captionsReady || done : sourcesReady();
+            text(menuX + 24, menuY + 13, tr(!ready ? "Caricamento..." : menu == Subtitles ?
+                 "Nessun sottotitolo disponibile" : "Nessuna fonte alternativa"), 17, muted);
+        }
+        for (int i = first; i < min(n, first + rowsShown); ++i) {
+            int y = menuY + (i - first) * rowH;
+            bool selected = i == menuRow;
+            string title, value;
+            if (menu == Options) {
+                title = tr(i == 0 ? "Cambia fonte" : i == 1 ? "Sottotitoli" : "Statistiche video");
+                value = i < 2 ? ">" : tr(stats ? "Attivi" : "Disattivati");
+            } else if (menu == Subtitles) {
+                title = i ? captions.tracks[i-1].label : tr("Disattivati");
+                if (i == captions.requested + 1)
+                    value = tr(captions.failed ? "Errore" : "Attuale");
+            } else {
+                title = to_string(i + 1) + ".   " + attempts.sourceName(i);
+                if (attempts.sources[i] == attempts.current && !finished())
+                    value = tr("Attuale");
+            }
+            pill(menuX + 12, y, menuW - 24, rowH - 5, selected ? aqua : ink, 7);
+            text(menuX + 25, y + 13, title, 17, selected ? ink : white, 1, menuW - 165);
+            text(menuX + menuW - 27 - width(value, 16, 1), y + 14, value, 16, selected ? ink : aqua, 1);
+        }
+        if (n) text(menuX + 24, bottom + 15, tr("X   Seleziona"), 16, white, 1);
+        text(menuX + menuW - 150, bottom + 15, tr("O   Indietro"), 16, white, 1);
+    }
+    void drawCaption(bool overlay) const {
+        string lines[3];
+        int row = 0;
+        for (size_t i = 0; i < captionText.size();) {
+            auto end = captionText.find(' ', i);
+            auto word = captionText.substr(i, end - i);
+            if (!lines[row].empty() && width(lines[row] + " " + word, 24, 1) > 850 && row < 2) ++row;
+            if (!lines[row].empty()) lines[row] += ' ';
+            lines[row] += word;
+            if (end == string::npos) break;
+            i = end + 1;
+        }
+        for (int i = 0; i <= row; ++i) {
+            int y = (overlay ? 379 : 486) - 33 * (row - i);
+            int w = min(850, width(lines[i], 24, 1));
+            box(470 - w/2, y - 3, w + 20, 33, 0, 195);
+            text(480 - w/2, y, lines[i], 24, white, 1, 850);
+        }
+    }
     bool recovering = false;
     bool timedOut = false;
     unsigned emptySince = 0;
     void start(int number, int episode, string title, bool switching = false) {
         if (!switching) attempts = {};
+        if (!switching) captions.preference.clear();
+        captionsReady = false;
+        captionText.clear();
+        menu = Hidden;
+        pendingSource = -1;
         recovering = switching;
         timedOut = false;
         emptySince = 0;
@@ -117,7 +233,7 @@ struct Player {
         hevc = false;
         maxFrames = 22;
         started = paused = seeking = visible = false;
-        stats = verify || showStats;
+        if (!switching) stats = verify || showStats;
         clock = 0;
         frameTime = -1;
         last = SDL_GetTicks();
@@ -148,6 +264,7 @@ struct Player {
         sound.play = false;
         join(worker);
         worker = nullptr;
+        captions.close();
         sound.stop();
         logmsg("Presentati=" + to_string(presented) + " saltati=" + to_string(dropped) +
                " ricariche=" + to_string(stalls));
@@ -155,9 +272,9 @@ struct Player {
             f.release();
         resetView();
     }
-    unsigned queued() { return produced.load() - consumed.load(); }
+    unsigned queued() const { return produced.load() - consumed.load(); }
     bool full() { return queued() >= unsigned(maxFrames.load()); }
-    bool finished() { return done && queued() == 0 && (!started || sound.failed || sound.available == 0); }
+    bool finished() const { return done && queued() == 0 && (!started || sound.failed || sound.available == 0); }
     bool reserve() {
         while (full() && !cancelled && seek < 0)
             sleepMS(4);
@@ -181,19 +298,18 @@ struct Player {
         }
         state = 1;
         Media m;
-        if (!m.open(c, s, liveSource(item.src), attempts.switches > 0)) {
+        if (!m.open(c, s, liveSource(item.src), attempts.switches > 0, item.src == SUPERFLIX)) {
+            if (m.shortNotice) {
+                attempts.skippedNotice = true;
+                error = tr("Solo clip breve. Nessun altro server disponibile");
+                return;
+            }
             error = tr(m.resolutionRejected ? "Risoluzione sorgente non supportata" : m.hevcRejected ? "HEVC disattivato o non compatibile" :
                        "Flusso non disponibile o formato non supportato");
             logmsg(error);
             return;
         }
         duration = int(max<int64_t>(0, m.f->duration / 1000));
-        // Some embeds return a ten-second placeholder instead of the programme.
-        if (item.src == SUPERFLIX && duration > 0 && duration <= 10000) {
-            error = tr("Nessun flusso HLS compatibile");
-            logmsg("SuperFlix: short playlist ms=" + to_string(duration.load()));
-            return;
-        }
         int resume = attempts.resumeMs;
         if (resume > 0 && duration > resume) {
             int64_t base = m.f->start_time == AV_NOPTS_VALUE ? 0 : m.f->start_time;
@@ -202,6 +318,8 @@ struct Player {
             logmsg("Fallback resume ms=" + to_string(resume));
         } else
             resume = 0;
+        captions.configure(s, m.f->start_time == AV_NOPTS_VALUE ? 0 : m.f->start_time / 1000);
+        logmsg("Subtitle tracks=" + to_string(captions.tracks.size()));
         state = 2;
         hasAudio = m.audio != nullptr;
         int width = m.video->width, height = m.video->height;
@@ -490,6 +608,21 @@ struct Player {
         last = now;
         if (seeking && ack)
             seeking = false;
+        if (pendingSource >= 0) {
+            if (done) {
+                int position = finished() && duration > 0 && clock + 5000 >= duration ? 0 :
+                               clock > 0 ? clock : attempts.resumeMs;
+                end();
+                attempts.choose(pendingSource, item.src, position);
+                logmsg("Manual source switch, resume_ms=" + to_string(attempts.resumeMs));
+                start(id, ep, label, true);
+                return false;
+            }
+            box(0, 0, 960, 544, ink);
+            auto msg = tr("Cambio server...");
+            text(480 - width(msg, 21, 1)/2, 254, msg, 21, aqua, 1);
+            return true;
+        }
         // Reconnect only after buffered pictures drain. Join before resetting
         // decoder, audio, textures and cursors; the UI owns this transition.
         if (!paused && !seeking && !done && state == 2 && (!queued() || (!started && recovering && !full()))) {
@@ -506,6 +639,14 @@ struct Player {
             return false;
         }
         bool dirty = false;
+        if (!captionsReady && state == 2) {
+            captionsReady = true;
+            int index = captions.preferred();
+            if (index >= 0) {
+                captions.position = attempts.resumeMs;
+                captions.select(index);
+            }
+        }
         if (!seeking) {
             unsigned n = queued();
             bool audioClock = hasAudio && !sound.failed;
@@ -575,7 +716,12 @@ struct Player {
             intervalFrames = 0;
             interval = now;
         }
-        bool overlay = !tex || now < hud || paused || end || seeking || !started;
+        bool overlay = menu != Hidden || !tex || now < hud || paused || end || seeking || !started;
+        string line = captionsReady && started && !seeking && !end ? captions.at(clock) : "";
+        if (line != captionText) {
+            captionText = move(line);
+            dirty = true;
+        }
         if (!dirty && overlay == visible && now >= hud && !overlay)
             return false;
         visible = overlay;
@@ -597,7 +743,7 @@ struct Player {
                           : tr("X   Pausa"),
                  16, aqua, 1);
             text(200, 499, "-30 s     /     +30 s", 16);
-            text(510, 499, tr("SELECT   Statistiche"), 16);
+            text(510, 499, tr("SELECT   Opzioni"), 16);
             text(816, 499, tr("O   Esci"), 16);
             string status;
             if (end)
@@ -607,7 +753,7 @@ struct Player {
             else if (paused)
                 status = tr("In pausa");
             else if (!tex || seeking || !started)
-                status = state == 0   ? tr(attempts.switches ? "Cambio server..." : "Apertura del player...")
+                status = state == 0   ? tr(recovering ? "Cambio server..." : "Apertura del player...")
                          : state == 1 ? tr("Caricamento video...")
                                       : tr("Buffering...");
             if (!paused && !end && !started && aheadMs >= 0 && aheadMs < 1000000 && state == 2)
@@ -632,6 +778,8 @@ struct Player {
             pill(932 - size - 22, 18, size + 26, 37, ink);
             text(945 - size - 22, 26, s, 16, aqua, 1);
         }
+        if (menu != Hidden) drawMenu();
+        else if (!captionText.empty()) drawCaption(overlay);
         return true;
     }
 } player;

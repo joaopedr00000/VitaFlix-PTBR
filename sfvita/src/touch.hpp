@@ -30,6 +30,23 @@ void touchAction(int x, int y, int dx, int dy) {
         return;
     }
     if (mode == PLAY) {
+        if (player.menu != Player::Hidden) {
+            if (swipe) {
+                if (abs(dy) > abs(dx)) input(dy < 0 ? SCE_CTRL_DOWN : SCE_CTRL_UP);
+                return;
+            }
+            int n = player.menuCount();
+            int row = (y - Player::menuY) / Player::rowH;
+            if (x < Player::menuX || x >= Player::menuX + Player::menuW ||
+                y < Player::menuY - 63 || y >= Player::menuY + clamp(n, 1, Player::rowsShown) * Player::rowH)
+                input(SCE_CTRL_CIRCLE);
+            else if (y >= Player::menuY && row < Player::rowsShown && player.menuFirst() + row < n) {
+                player.menuRow = player.menuFirst() + row;
+                input(SCE_CTRL_CROSS);
+            }
+            return;
+        }
+        if (player.pendingSource >= 0) return;
         if (swipe) {
             if (abs(dx) > abs(dy))
                 player.jump(dx > 0 ? 30000 : -30000);

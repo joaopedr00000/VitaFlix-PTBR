@@ -1,10 +1,10 @@
-# VitaFlix 0.6.6 PT-BR
+# VitaFlix 0.6.7 PT-BR
 
 Versão experimental baseada no último código publicado da [0.2.1 original](https://github.com/SancioPanza88/VitaFlix/commit/99a039e). Inclui NASA+, US Movies & Series, endereços configuráveis do StreamingCommunity, diagnósticos e as fontes de TV do Brasil.
 
 ## Instalação e uso
 
-Instale o [**VitaFlix-0.6.6-PTBR.vpk**](https://github.com/joaopedr00000/VitaFlix-PTBR/releases/download/v0.6.6-ptbr/VitaFlix-0.6.6-PTBR.vpk) pelo VitaShell. O pacote atualiza `STRFLX001` para `00.66` e mantém favoritos e configurações. Confirme **0.6.6** na tela inicial ou em **Configurações**. O arquivo `VitaFlix-0.2.1.vpk` na raiz é a versão original.
+Instale o [**VitaFlix-0.6.7-PTBR.vpk**](https://github.com/joaopedr00000/VitaFlix-PTBR/releases/download/v0.6.7-ptbr/VitaFlix-0.6.7-PTBR.vpk) pelo VitaShell. O pacote atualiza `STRFLX001` para `00.67` e mantém favoritos e configurações. Confirme **0.6.7** na tela inicial ou em **Configurações**. O arquivo `VitaFlix-0.2.1.vpk` na raiz é a versão original.
 
 - **TV ao vivo | Filmes | Séries**: no **VitaFlix Brasil** e nas outras fontes brasileiras de TV, toque na aba ou use **L/R**. Filmes e Séries abrem o SuperFlix sem alterar a fonte de TV salva. A primeira página de cada categoria vem no pacote com 30 títulos; as capas e a atualização da lista dependem da rede. **Buscar** e **Favoritos** acompanham o último catálogo aberto (TV ou SuperFlix).
 - **Reprodução**: o app consulta o Fembed e dá preferência ao MegaEmbed. Só abre playlists HLS HTTPS acessíveis ao cliente nativo. Alguns títulos dependem de JavaScript, verificação no navegador ou servidores indisponíveis. Use apenas conteúdo que tenha autorização para acessar.
@@ -13,7 +13,17 @@ Instale o [**VitaFlix-0.6.6-PTBR.vpk**](https://github.com/joaopedr00000/VitaFli
 - **Vídeo**: a saída cabe em 960 × 544 sem deformar a imagem (960 × 540 para 16:9). A seleção prioriza versões menores e aceita playlists apenas em HD ou superior. O Vita decodifica AVC até 1280 × 720 por hardware. Acima disso usa FFmpeg por software. HEVC de 8 bits é opcional. A memória disponível, o codec e a velocidade da CPU podem impedir a reprodução ou causar perda de quadros. O downscale ocorre após a decodificação.
 - **Buffer**: em **START**, escolha 20, 30, 45, 60 ou 90 s (45 s em instalações novas). O cache de segmentos usa até 36 MiB, com redução para fontes muito grandes. A janela ao vivo, a taxa de dados e a memória podem reduzir a reserva. A reprodução pode começar antes da meta para limitar a espera. Uma reserva maior pode aumentar o atraso da TV.
 - **Retomada**: após uma pausa por falta de dados, a meta temporária de reserva cai para 1,5 s. A reprodução pode voltar antes, se houver quadros e áudio disponíveis. O restante do buffer é preenchido em segundo plano. Na TV, após 8,5 s sem recuperação durante a reprodução, o app tenta outra fonte ou reabre uma vez o último endereço. O tempo total depende da rede e do servidor.
-- **Diagnóstico**: pressione **SELECT** durante o vídeo. Copie `ux0:data/streamflix/vita.log` antes de abrir o app novamente. A opção de estatísticas indica a redução de resolução e a reserva disponível.
+- **Áudio**: ganho fixo de 2× (+6,02 dB) aplicado por software ao PCM estéreo. Um limitador reduz o ganho nos picos. Comece com o volume baixo, principalmente com fones. Use os botões físicos do Vita para ajustar o volume.
+
+### Menu durante o vídeo
+
+Pressione e solte **SELECT** ou toque em **SELECT   Opções** nos controles do vídeo. Use cima/baixo e **X** ou toque na opção. **○** volta e **SELECT** fecha o menu.
+
+- **Mudar fonte**: escolha um servidor anunciado pelo provedor. A lista indica a fonte atual. A troca vale para a reprodução em curso. O app tenta retomar a posição em filmes e séries e volta ao vivo na TV. Se a escolha falhar, as tentativas automáticas continuam. Alguns títulos têm apenas uma fonte.
+- **Legendas**: escolha uma faixa ou desligue as legendas. As faixas em português aparecem primeiro. O app lê WebVTT e SRT em UTF-8 por HTTPS, incluindo WebVTT segmentado em HLS. As legendas começam desligadas e a seleção é reaplicada ao mudar de servidor se a próxima fonte anunciar o mesmo idioma. Faixas criptografadas, legendas em imagem e sinais de closed caption embutidos no vídeo não são suportados. A sincronia ao vivo depende dos tempos informados pela fonte.
+- **Estatísticas de vídeo**: veja a resolução e a reserva disponível. Para diagnóstico, copie `ux0:data/streamflix/vita.log` antes de abrir o app novamente.
+
+Alguns servidores retornam um aviso em vídeo no lugar do título. No SuperFlix, o player tenta outra fonte quando detecta um clipe de até 10 s ou de aproximadamente 30 s. Esse filtro por duração também pode descartar um vídeo legítimo muito curto. A disponibilidade do título completo depende dos servidores.
 
 ### Abas do VitaFlix Brasil
 
@@ -23,7 +33,7 @@ Capturas do teste offline no Vita3K. Enquanto as capas não chegam, cada cartão
 
 ## Compilação e testes
 
-Execute `bash build.sh` com VitaSDK. Para testes Linux, execute `bash tests/build-host.sh` e `bash tests/hd-fixture.sh` (requer FFmpeg com libx264). Os relatórios originais abaixo se referem à versão 0.2.1.
+Execute `bash build.sh` com VitaSDK. Para testes Linux, execute `bash tests/build-host.sh`, `bash tests/hd-fixture.sh` e `bash tests/notice-fixture.sh` (requerem FFmpeg com libx264). Os relatórios originais abaixo se referem à versão 0.2.1.
 
 ---
 
@@ -35,7 +45,7 @@ Stream films, series and live TV on PS Vita over Wi-Fi. Playback runs directly o
 
 ## Install
 
-Open **VitaFlix-0.6.6-PTBR.vpk** in VitaShell. It updates **STRFLX001** in place.
+Open **VitaFlix-0.6.7-PTBR.vpk** in VitaShell. It updates **STRFLX001** in place.
 
 ## English providers
 
@@ -65,7 +75,7 @@ On Linux with VitaSDK, SDL2, zlib and pthread, set VITASDK and run
 
     bash build.sh
 
-The installer is written to sfvita/VitaFlix-0.6.6-PTBR.vpk. The entry point is sfvita/src/main.cpp. The dl directory includes FFmpeg 7.1.1 source and the dependency packages. See ffbuild.sh for configuration, sfvita/assets/data/licenses for third-party notices and the [upstream test report](tests/README.md) for checks and limitations.
+The installer is written to sfvita/VitaFlix-0.6.7-PTBR.vpk. The entry point is sfvita/src/main.cpp. The dl directory includes FFmpeg 7.1.1 source and the dependency packages. See ffbuild.sh for configuration, sfvita/assets/data/licenses for third-party notices and the [upstream test report](tests/README.md) for checks and limitations.
 
 ## Status and bug reports
 

@@ -1,4 +1,49 @@
 void ptTests() {
+    auto subtitled = variant("https://video.example.org/v/master.m3u8",
+        "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"cc\",LANGUAGE=\"en\",NAME=\"English\",URI=\"en/index.m3u8\"\n"
+        "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"other\",LANGUAGE=\"fr\",URI=\"fr/index.m3u8\"\n"
+        "#EXT-X-STREAM-INF:RESOLUTION=960x540,SUBTITLES=\"cc\"\nvideo.m3u8\n", 544);
+    assert(subtitled.captions.size() == 1 && subtitled.captions[0].url == "https://video.example.org/v/en/index.m3u8");
+    embedCaptions(subtitled, "https://video.example.org/v/embed",
+        R"(<track kind="subtitles" srclang="pt-BR" label="Português" src="/br.vtt">)"
+        R"(<track kind="metadata" src="/thumbs.vtt"><track kind="captions" src="file:///bad.srt">)"
+        R"(var tracks = [{"file":"es.srt","kind":"captions","lang":"es"},{"file":"/br.vtt","kind":"subtitles"}];)");
+    Captions cc;
+    cc.configure(subtitled, 0);
+    assert(cc.tracks.size() == 3 && cc.tracks[0].language == "pt-br" && cc.tracks[2].language == "es");
+    cc.preference = "es";
+    assert(cc.preferred() == 2);
+    auto srt = parseCaptions("1\r\n00:00:01,250 --> 00:00:03,500\r\n<i>Olá</i>\r\nmundo!\r\n\r\n"
+                             "2\n00:00:05,000 --> 00:00:06,100\nFim");
+    assert(srt.size() == 2 && captionAt(srt, 1249).empty() && captionAt(srt, 1250) == "Olá mundo!");
+    assert(captionAt(srt, 3500).empty() && captionAt(srt, 5000) == "Fim" && captionAt(srt, 1600) == "Olá mundo!");
+    auto vtt = parseCaptions("WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:990000\n\n"
+                             "00:00.500 --> 00:03.000 align:start\nTeste &amp; vídeo\n", 1000, 10000, 5000);
+    assert(vtt.size() == 1 && captionAt(vtt, 10499).empty() && captionAt(vtt, 10500) == "Teste & vídeo");
+    auto seg = captionSegments("#EXTM3U\n#EXTINF:5.200,\na.vtt\n#EXTINF:3,\nb.vtt\n",
+                               "https://video.example.org/v/index.m3u8", 0);
+    assert(seg.size() == 2 && seg[1].start == 5200 && seg[1].url == "https://video.example.org/v/b.vtt");
+    assert(captionAt(parseCaptions("WEBVTT\n\n00:00.000 --> 00:01.000\nFim", 0, 5200, 3000), 5500) == "Fim");
+    assert(parseCaptions("not a subtitle\n50:99.001 --> 50:59.001\ninvalid").empty());
+    puts("OK HLS WebVTT, SRT, HTML and JSON tracks, Portuguese priority, timing, seek and timestamp map");
+    StereoGain boost;
+    int16_t pcm[] = {0, 0, 8192, -8192, 16383, -16383, 123};
+    boost.apply(pcm, 3);
+    assert(pcm[0] == 0 && pcm[1] == 0 && pcm[2] == 16384 && pcm[3] == -16384 &&
+           pcm[4] == 32766 && pcm[5] == -32766 && pcm[6] == 123);
+    int16_t loud[] = {-32768, 32767, 8000, -8000};
+    boost.apply(loud, 2);
+    assert(loud[0] == -32768 && loud[1] == 32767 && loud[2] == 8000 && loud[3] == -8000);
+    vector<int16_t> quiet(4800 * 2, 1000);
+    boost.apply(quiet.data(), 4800);
+    assert(quiet[0] == quiet[1] && quiet[0] < 1100 && quiet.back() == 2000);
+    for (int v = 1; v <= 32767; ++v) {
+        StereoGain fresh;
+        int16_t pair[] = {int16_t(v), int16_t(-v)};
+        fresh.apply(pair, 1);
+        assert(pair[0] >= v && pair[1] == -pair[0]);
+    }
+    puts("OK fixed stereo 2x gain, signed peaks, limiter release and silence");
     assert(!liveSource(SUPERFLIX) && !brazilSource(SUPERFLIX) && languageOf(SUPERFLIX) == BR_ALL);
     for (int tv = BR_ALL; tv <= BR_CUSTOM; ++tv) {
         assert(tabProvider(tv, 0, SUPERFLIX) == tv);
@@ -56,13 +101,19 @@ void ptTests() {
         {"file":"https://example.org/ad","type":"iframe"},{"file":"http://bad.example/a","type":"hls"}];)");
     assert(sources.size() == 1 && sources.front() == "https://example.org/master.txt");
     PlaybackAttempts attempts;
+    assert(superNotice(10000000) && superNotice(29960000) && superNotice(30000000) && superNotice(30999000));
+    assert(!superNotice(AV_NOPTS_VALUE) && !superNotice(0) && !superNotice(20000000) &&
+           !superNotice(31000000) && !superNotice(5400000000LL));
     Client client;
     Episode e{};
     Resolver r{client, &cancelled, 544, catalog.list.front(), e, 0, ""};
     r.attempted = &attempts.tried;
+    r.session = &attempts;
     assert(r.nextServer("first") && !r.nextServer("first") && r.nextServer("second"));
     struct FakeSite {
+        int requests = 0;
         Reply get(const string &url, atomic<bool> *, const string &) {
+            ++requests;
             Reply out;
             out.url = url;
             out.status = 200;
@@ -83,14 +134,30 @@ void ptTests() {
         return url.find("bad") == string::npos;
     };
     r.superflix(site, open);
-    assert(opened.size() == 2 && opened.back() == "https://example.org/first.m3u8");
+    assert(site.requests == 3 && opened.size() == 2 && opened.back() == "https://example.org/first.m3u8");
+    attempts.skippedNotice = true;
+    assert(attempts.retry(SUPERFLIX, 0, 0, true) && !attempts.resumeMs);
     r.superflix(site, open);
-    assert(opened.size() == 3 && opened.back() == "https://example.org/backup.m3u8");
+    assert(site.requests == 4 && opened.size() == 3 && opened.back() == "https://example.org/backup.m3u8");
     r.superflix(site, open);
-    assert(opened.size() == 3);
+    assert(site.requests == 4 && opened.size() == 3 &&
+           r.stream.error == tr("Solo clip breve. Nessun altro server disponibile"));
+    puts("OK short clip fallback, no duplicate embed requests, clear exhaustion message");
     assert(!attempts.retry(SUPERFLIX, 59900, 60000, false));
     assert(attempts.retry(SUPERFLIX, 25000, 60000, false) && attempts.resumeMs == 25000);
     assert(attempts.retry(SUPERFLIX, 0, 0, true) && attempts.resumeMs == 25000);
+    assert(attempts.current == attempts.sources[1] && !attempts.choose(3, SUPERFLIX, 0));
+    assert(attempts.choose(0, SUPERFLIX, 42000) && attempts.resumeMs == 42000 && attempts.tried.empty());
+    assert(!attempts.skippedNotice && !attempts.switches && attempts.current.empty());
+    r.superflix(site, open);
+    assert(opened.back() == "https://example.org/first.m3u8" && site.requests == 5);
+    assert(attempts.choose(1, SUPERFLIX, 3000) && attempts.sourceName(0) == "myembed.biz");
+    r.superflix(site, open);
+    assert(opened.back() == "https://example.org/backup.m3u8" && site.requests == 6);
+    attempts.sources = {"https://user:password@tv.example.org?token=abc", "https://example.net/channel"};
+    assert(attempts.sourceName(0) == "tv.example.org");
+    assert(attempts.choose(1, BR_ALL, 15000) && !attempts.resumeMs && attempts.sourceName(0) == "example.net");
+    puts("OK manual source priority, hidden credentials, VOD resume and live reset");
     attempts = {};
     attempts.tried.insert("live");
     assert(attempts.retry(BR_ALL, 25000, 0, false) && !attempts.resumeMs);

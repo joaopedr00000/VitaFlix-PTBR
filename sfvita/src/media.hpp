@@ -8,6 +8,25 @@ extern "C" {
 #include <libswscale/swscale.h>
 #include <libavutil/opt.h>
 }
+// Fixed +6.02 dB on decoded stereo PCM. A shared peak limiter preserves
+// channel balance and uses the existing output block, without adding latency.
+struct StereoGain {
+    static constexpr int unity = 1 << 15, target = 2 * unity;
+    int gain = target;
+    void apply(int16_t *pcm, int frames) {
+        int peak = 0;
+        for (int i = 0; i < frames * 2; ++i)
+            peak = max(peak, abs(int(pcm[i])));
+        int ceiling = peak <= 16383 ? target : max(unity, 32767 * unity / peak);
+        gain = min(gain, ceiling);
+        for (int i = 0; i < frames; ++i) {
+            // Return to 2x gradually (~100 ms at 48 kHz) after a loud block.
+            gain = min(ceiling, gain + 7);
+            pcm[2*i] = int(pcm[2*i]) * gain / unity;
+            pcm[2*i+1] = int(pcm[2*i+1]) * gain / unity;
+        }
+    }
+};
 // Budget for one 8-bit 4:2:0 software decoder surface, including alignment.
 constexpr int64_t maxDecodePixels = (14LL << 20) * 2 / 3;
 bool sourceVideoSize(int w, int h) {
@@ -439,11 +458,18 @@ extern "C" void *sc_read_url(const char *u, const unsigned char **p, int *n) {
 extern "C" void sc_release(void *p) {
     delete (string *)p;
 }
+// Some SuperFlix hosts serve a short video instead of the requested title.
+// Only match known clip lengths on this provider, never a live window.
+bool superNotice(int64_t durationUs) {
+    return durationUs > 0 && (durationUs <= 10000000 ||
+                              (durationUs >= 29000000 && durationUs < 31000000));
+}
 struct Media {
     Download cache;
     AVFormatContext *f = nullptr;
     int vi = -1, ai = -1;
     bool hevcRejected = false, resolutionRejected = false;
+    bool shortNotice = false;
     AVCodecContext *video = nullptr, *audio = nullptr;
     SwrContext *swr = nullptr;
     AVFrame *frame = av_frame_alloc();
@@ -485,7 +511,8 @@ struct Media {
             avcodec_free_context(&c);
         return c;
     }
-    bool open(Client &cli, const Stream &s, bool live = false, bool reconnect = false) {
+    bool open(Client &cli, const Stream &s, bool live = false, bool reconnect = false,
+              bool superflix = false) {
         av_log_set_level(AV_LOG_QUIET);
         mainClient = &cli;
         downloads = &cache;
@@ -506,8 +533,16 @@ struct Media {
         av_dict_set(&o, "live_start_index", live && reconnect ? "-3" : "0", 0);
         int ret = avformat_open_input(&f, s.url.c_str(), av_find_input_format("hls"), &o);
         av_dict_free(&o);
-        if (ret < 0 || avformat_find_stream_info(f, nullptr) < 0)
-            return false;
+        if (ret < 0) return false;
+        // HLS usually knows the full duration after opening the media playlist.
+        // Some demuxers only expose it after stream probing.
+        auto notice = [&] {
+            if (live || !superflix || !superNotice(f->duration)) return false;
+            logmsg("SuperFlix: skipping short clip ms=" + to_string(f->duration / 1000));
+            shortNotice = true;
+            return true;
+        };
+        if (notice() || avformat_find_stream_info(f, nullptr) < 0 || notice()) return false;
         vi = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
         if (vi < 0)
             return false;

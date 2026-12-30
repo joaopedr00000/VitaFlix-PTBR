@@ -75,7 +75,8 @@ struct AudioSink {
     }
     void loop() {
         alignas(64) int16_t pcm[2][block * 2] = {};
-        int v[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
+        StereoGain boost;
+        int gainGeneration = -1;
         for (int mode = 0; mode < 2 && !quit; mode++) {
             int h = sceAudioOutOpenPort(mode ? SCE_AUDIO_OUT_PORT_TYPE_BGM : SCE_AUDIO_OUT_PORT_TYPE_MAIN,
                                         block, 48000, SCE_AUDIO_OUT_MODE_STEREO);
@@ -83,10 +84,8 @@ struct AudioSink {
                 logmsg("Apertura AudioOut " + to_string(h));
                 continue;
             }
-            int result = sceAudioOutSetVolume(
-                h, (SceAudioOutChannelFlag)(SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH), v);
             port = h;
-            logmsg("AudioOut porta=" + to_string(h) + " volume=" + to_string(result));
+            logmsg("AudioOut porta=" + to_string(h) + " PCM gain=2x limiter=stereo");
             while (!quit) {
                 if (!play) {
                     sleepMS(4);
@@ -116,6 +115,11 @@ struct AudioSink {
                     sleepMS(3);
                     continue;
                 }
+                if (gainGeneration != seq) {
+                    gainGeneration = seq;
+                    boost = {};
+                }
+                boost.apply(buf, n);
                 int r = sceAudioOutOutput(h, buf);
                 if (r < 0) {
                     errors++;

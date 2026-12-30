@@ -93,6 +93,30 @@ template <typename F> void blocks(const string &s, const string &marker, F add) 
         a = b;
     }
 }
+void embedCaptions(Stream &s, const string &base, const string &html) {
+    blocks(html, "<track ", [&](const string &tag) {
+        auto kind = lower(attr(tag, "kind"));
+        if (kind.empty() || kind == "subtitles" || kind == "captions")
+            s.addCaption(base, attr(tag, "src"), attr(tag, "srclang"), attr(tag, "label"));
+    });
+    for (string marker : {"var tracks", "\"tracks\":", "tracks:", "\"subtitles\":"}) {
+        auto pos = html.find(marker);
+        if (pos == string::npos) continue;
+        auto start = html.find('[', pos);
+        if (start == string::npos || start - pos > 48) continue;
+        J tracks = cJSON_ParseWithLength(html.data() + start, min(size_t(65536), html.size() - start)), row;
+        cJSON_ArrayForEach(row, tracks) {
+            auto kind = lower(str(row, "kind")), url = str(row, "file");
+            if (url.empty()) url = str(row, "src");
+            if (url.empty()) url = str(row, "url");
+            if (kind == "subtitles" || kind == "captions" ||
+                (kind.empty() && (url.find(".vtt") != string::npos || url.find(".srt") != string::npos)))
+                s.addCaption(base, url, str(row, "srclang").empty() ? str(row, "lang") : str(row, "srclang"),
+                             str(row, "label"));
+        }
+        cJSON_Delete(tracks);
+    }
+}
 int numberAt(const string &s, const string &marker) {
     auto a = s.find(marker);
     if (a == string::npos)
@@ -327,10 +351,41 @@ string field(const string &x, const char *k) {
 }
 struct PlaybackAttempts {
     set<string> tried;
-    vector<string> liveCandidates;
-    string lastLive;
+    vector<string> sources;
+    string current;
+    string superFrameUrl;
+    bool skippedNotice = false;
     bool reopened = false;
     int switches = 0, resumeMs = 0;
+    string sourceName(size_t i) const {
+        if (i >= sources.size()) return "";
+        // Never display signed paths, credentials or URL parameters.
+        const auto &url = sources[i];
+        size_t start = url.find("://");
+        if (start == string::npos) return "";
+        start += 3;
+        auto host = url.substr(start, url.find_first_of("/?#", start) - start);
+        auto at = host.rfind('@');
+        return at == string::npos ? host : host.substr(at + 1);
+    }
+    bool choose(size_t i, int src, int position) {
+        if (i >= sources.size()) return false;
+        // Prefer the explicit selection for this session only. Keep the
+        // previous stream as the first backup if the new source fails.
+        auto selected = sources[i];
+        auto prefer = [&](const string &url) {
+            auto p = find(sources.begin(), sources.end(), url);
+            if (p != sources.end()) rotate(sources.begin(), p, p + 1);
+        };
+        prefer(current);
+        prefer(selected);
+        current.clear();
+        tried.clear();
+        reopened = skippedNotice = false;
+        switches = 0;
+        resumeMs = liveSource(src) ? 0 : max(0, position);
+        return true;
+    }
     bool retry(int src, int position, int duration, bool failed) {
         if (switches >= 7 || tried.empty()) return false;
         if (!liveSource(src) && !failed && duration <= position + 5000) return false;
@@ -410,18 +465,34 @@ struct Resolver {
         auto url = roots[FR] + "/engine/ajax/" + (t.tv ? "sx" : "film_api") + ".php?id=" + to_string(t.id);
         auto r = c.get(url, stop, t.slug);
         J d = cJSON_Parse(r.data.c_str());
+        vector<string> choices;
         if (t.tv) {
             for (auto l : {"vf", "vostfr", "vo"}) {
                 auto info = prop(prop(d, l), to_string(e.n).c_str());
                 for (auto player : {"vidzy", "vidara", "filmoon"})
-                    host(str(info, player), t.slug);
+                    choices.push_back(str(info, player));
             }
         } else {
             for (auto l : {"vff", "vfq", "default", "vostfr"})
                 for (auto player : {"vidzy", "vidara", "filmoon"})
-                    host(str(prop(prop(d, "players"), player), l), t.slug);
+                    choices.push_back(str(prop(prop(d, "players"), player), l));
         }
         cJSON_Delete(d);
+        hosts(choices, t.slug);
+    }
+    void hosts(const vector<string> &links, const string &ref) {
+        vector<string> local;
+        auto &choices = session ? session->sources : local;
+        if (choices.empty()) {
+            for (const auto &u : links)
+                if (!origin(u).empty() && find(choices.begin(), choices.end(), u) == choices.end())
+                    choices.push_back(u);
+        }
+        for (const auto &u : choices) {
+            if (ended()) break;
+            host(u, ref);
+            if (session && !stream.url.empty()) session->current = u;
+        }
     }
     void links() {
         string url = t.tv ? e.url : t.slug;
@@ -447,15 +518,12 @@ struct Resolver {
                 return (a.find("vidara") != string::npos) > (b.find("vidara") != string::npos);
             });
         }
-        for (auto &u : links) {
-            if (ended())
-                break;
-            host(absolute(url, u), url);
-        }
+        for (auto &u : links) u = absolute(url, u);
+        hosts(links, url);
     }
     void live() {
         vector<string> local;
-        auto &candidates = session ? session->liveCandidates : local;
+        auto &candidates = session ? session->sources : local;
         if (candidates.empty()) {
             if (brazilSource(t.src)) {
                 candidates = brazilURLs(c, t, stop);
@@ -468,7 +536,7 @@ struct Resolver {
         c.liveTimeouts();
         auto connect = [&](const string &candidate) {
             if (!playlist(candidate, "")) return false;
-            if (session) session->lastLive = candidate;
+            if (session) session->current = candidate;
             return true;
         };
         for (const auto &candidate : candidates) {
@@ -476,36 +544,53 @@ struct Resolver {
             if (nextServer(candidate) && connect(candidate)) return;
         }
         // A single-URL channel can still recover from a temporary Wi-Fi drop.
-        if (!ended() && session && !session->reopened && !session->lastLive.empty()) {
+        if (!ended() && session && !session->reopened && !session->current.empty()) {
             session->reopened = true;
             logmsg("Live: reopening last playlist");
-            connect(session->lastLive);
+            connect(session->current);
         }
     }
     template<class Http, class Open> void superflix(Http &http, Open open) {
-        string frame = e.url;
-        if (!t.tv && origin(t.slug) == roots[SUPERFLIX]) {
-            auto detail = http.get(t.slug, stop, roots[SUPERFLIX] + "/");
-            frame = superMovieFrame(detail.data);
+        if (ended()) return;
+        // Keep only the embed list for this title. Signed media URLs are
+        // resolved on demand, and an exhausted embed is not fetched again.
+        string frame = session ? session->superFrameUrl : "";
+        vector<string> local;
+        auto &embeds = session ? session->sources : local;
+        if (embeds.empty()) {
+            frame = e.url;
+            if (!t.tv && origin(t.slug) == roots[SUPERFLIX]) {
+                auto detail = http.get(t.slug, stop, roots[SUPERFLIX] + "/");
+                frame = superMovieFrame(detail.data);
+            }
+            if (!superFrame(frame, t.tv) || ended()) return;
+            auto player = http.get(frame, stop, roots[SUPERFLIX] + "/");
+            embeds = superServers(player.data);
+            if (session) session->superFrameUrl = frame;
         }
-        if (!superFrame(frame, t.tv) || ended()) return;
-        auto player = http.get(frame, stop, roots[SUPERFLIX] + "/");
-        for (auto &embed : superServers(player.data)) {
+        for (auto &embed : embeds) {
             if (ended()) break;
             if (attempted && attempted->count(embed)) continue;
             auto page = http.get(embed, stop, origin(frame) + "/");
             if (origin(page.url) == origin(embed)) {
-                int index = 0;
-                for (auto &url : superSources(page.data)) {
+                auto urls = superSources(page.data);
+                for (size_t index = 0; index < urls.size() && !ended(); ++index) {
                     // Tokens may rotate on every request. Use the stable player and
                     // option index to avoid returning to the same broken stream.
-                    if (nextServer(embed + "#" + to_string(index++)) && open(url, origin(embed) + "/"))
+                    if (nextServer(embed + "#" + to_string(index)) && open(urls[index], origin(embed) + "/")) {
+                        embedCaptions(stream, page.url, page.data);
+                        if (attempted && index + 1 == urls.size()) attempted->insert(embed);
+                        if (session) session->current = embed;
+                        logmsg("SuperFlix: HLS " + origin(embed) + " option=" + to_string(index + 1));
                         return;
+                    }
                 }
             }
             if (attempted) attempted->insert(embed);
             logmsg("SuperFlix: " + origin(embed) + " HTTP/curl " + to_string(scCode(page)) + " sem HLS");
         }
+        if (session && session->skippedNotice && !ended())
+            stream.error = tr("Solo clip breve. Nessun altro server disponibile");
     }
     Stream run() {
         if (t.src <= EN)
@@ -525,6 +610,8 @@ struct Resolver {
             }
         } else if (liveSource(t.src))
             live();
+        else if (session && !session->sources.empty())
+            hosts({}, t.src == FR || !t.tv ? t.slug : e.url);
         else if (t.src == FR)
             french();
         else
