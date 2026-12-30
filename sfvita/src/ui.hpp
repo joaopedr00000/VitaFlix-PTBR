@@ -101,6 +101,10 @@ int glyph(const string &s, size_t &i) {
     unsigned c = (uint8_t)s[i++];
     if (c >= 192 && c <= 197 && i < s.size()) {
         c = ((c & 31) << 6) | ((uint8_t)s[i++] & 63);
+        // The bitmap font lacks these letters in Turkish series titles.
+        if (c == u'ş' || c == u'Ş') c = c == u'ş' ? 's' : 'S';
+        if (c == u'ğ' || c == u'Ğ') c = c == u'ğ' ? 'g' : 'G';
+        if (c == u'ı' || c == u'İ') c = c == u'ı' ? 'i' : 'I';
         if (c > 255) {
             const u16string extra = u"ĄąĆćĘęŁłŃńŚśŹźŻżŒœ";
             auto k = extra.find(c);

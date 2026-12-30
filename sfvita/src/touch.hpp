@@ -112,12 +112,9 @@ void touchAction(int x, int y, int dx, int dy) {
             openTab(0);
             return;
         }
-        int left = 199;
         for (int i = 0; i < 5; i++) {
-            if (!tabSupported(i))
-                continue;
-            int w = width(tabs[i], 16, 1);
-            if (x >= left - 10 && x < left + w + 10) {
+            auto rect = tabRects[i];
+            if (x >= rect.x && x < rect.x + rect.w) {
                 if (i == 3) {
                     request("");
                     loading = false;
@@ -126,7 +123,6 @@ void touchAction(int x, int y, int dx, int dy) {
                     openTab(i);
                 return;
             }
-            left += w + (uiLanguage == PT_BR ? 12 : 20);
         }
         return;
     }
@@ -150,7 +146,7 @@ void touchAction(int x, int y, int dx, int dy) {
         return;
     }
     if (superPaged() && y >= 514) return;
-    if (brazilSource(source) && (tab == 0 || tab == 2) && y >= 315 && y < 355) {
+    if (brazilSource(browsing) && tab == 0 && y >= 315 && y < 355) {
         input(SCE_CTRL_SELECT | (x < 350 ? SCE_CTRL_LEFT : SCE_CTRL_RIGHT));
         return;
     }

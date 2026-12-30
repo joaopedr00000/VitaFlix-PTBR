@@ -83,10 +83,12 @@ struct Player {
     int seasonNo = 0, quality = 480;
     bool showStats = false;
     PlaybackAttempts attempts;
+    bool recovering = false;
     bool timedOut = false;
     unsigned emptySince = 0;
     void start(int number, int episode, string title, bool switching = false) {
         if (!switching) attempts = {};
+        recovering = switching;
         timedOut = false;
         emptySince = 0;
         label = title;
@@ -169,6 +171,7 @@ struct Player {
         else {
             Resolver resolver{c, &cancelled, quality, item, episodeItem, seasonNo, scUrl};
             resolver.attempted = &attempts.tried;
+            resolver.session = &attempts;
             s = resolver.run();
         }
         if (s.url.empty()) {
@@ -178,7 +181,7 @@ struct Player {
         }
         state = 1;
         Media m;
-        if (!m.open(c, s)) {
+        if (!m.open(c, s, liveSource(item.src), attempts.switches > 0)) {
             error = tr(m.resolutionRejected ? "Risoluzione sorgente non supportata" : m.hevcRejected ? "HEVC disattivato o non compatibile" :
                        "Flusso non disponibile o formato non supportato");
             logmsg(error);
@@ -428,6 +431,7 @@ struct Player {
             return;
         clock = max(0, min(duration - 1000, clock + delta));
         seeking = true;
+        recovering = true;
         started = false;
         waitingSince = 0;
         armAudio = false;
@@ -488,9 +492,10 @@ struct Player {
             seeking = false;
         // Reconnect only after buffered pictures drain. Join before resetting
         // decoder, audio, textures and cursors; the UI owns this transition.
-        if (!paused && !seeking && !done && state == 2 && !queued()) {
+        if (!paused && !seeking && !done && state == 2 && (!queued() || (!started && recovering && !full()))) {
             if (!emptySince) emptySince = now;
-            if (now - emptySince > 25000) timedOut = cancelled = true;
+            unsigned timeout = liveSource(item.src) && (begin || recovering) ? 8500 : 25000;
+            if (now - emptySince > timeout) timedOut = cancelled = true;
         } else
             emptySince = 0;
         if (!paused && done && (timedOut || finished()) && state > 0 && !verify &&
@@ -510,17 +515,16 @@ struct Player {
             // Short live windows cannot provide the configured full reserve.
             // Require all available future segments up to the target, or a bounded
             // memory/timeout fallback to avoid indefinite startup.
-            int goal = reserveTarget();
-            bool buffered = reserveMs < 0 || reserveMs >= goal || done ||
-                            cacheSaturated ||
-                            (waitingSince && now - waitingSince >= unsigned(min(30000, goal + 5000)));
-            if (!started && n && buffered &&
-                (n >= unsigned(min(prebuffer, maxFrames.load())) || full() || done) &&
-                (sound.available >= 16384 || !audioClock || full() || done)) {
+            int goal = reserveTarget(recovering);
+            unsigned waited = waitingSince ? now - waitingSince : 0;
+            if (!started && n && (done || bufferReady(recovering, reserveMs, goal, waited, full(), n,
+                                                       sound.available, audioClock, min(prebuffer, maxFrames.load())))) {
                 started = true;
                 waitingSince = 0;
-                logmsg("Buffer ms=" + to_string(reserveMs) + " target=" + to_string(goal) +
-                       " segmenti=" + to_string(nextCount.load()));
+                logmsg(string(recovering ? "Resume" : "Start") + " wait_ms=" + to_string(waited) +
+                       " buffer_ms=" + to_string(reserveMs) + " target=" + to_string(goal) +
+                       " segments=" + to_string(nextCount.load()));
+                recovering = false;
                 clock = max(0, frames[consumed % ringSize].ms);
                 hud = now + 2400;
                 elapsed = 0;
@@ -535,6 +539,7 @@ struct Player {
                 bool hungry = audioClock && sound.starved && sound.available < 1024 && !full();
                 if (!done && ((hungry && n < 3) || (!n && clock > frameTime + 95))) {
                     stalls++;
+                    recovering = true;
                     waitingSince = now;
                     started = false;
                     armAudio = false;
@@ -607,7 +612,7 @@ struct Player {
                                       : tr("Buffering...");
             if (!paused && !end && !started && aheadMs >= 0 && aheadMs < 1000000 && state == 2)
                 status = tr("Preparazione video   ") +
-                         to_string(clamp(int(100LL * aheadMs.load() / reserveTarget()), 0, 100)) + "%";
+                         to_string(clamp(int(100LL * aheadMs.load() / reserveTarget(recovering)), 0, 100)) + "%";
             if (!status.empty()) {
                 int size = width(status, 21, 1);
                 pill(460 - size / 2, 237, size + 40, 57, panel);

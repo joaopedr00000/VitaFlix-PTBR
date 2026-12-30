@@ -1,5 +1,16 @@
 void ptTests() {
     assert(!liveSource(SUPERFLIX) && !brazilSource(SUPERFLIX) && languageOf(SUPERFLIX) == BR_ALL);
+    for (int tv = BR_ALL; tv <= BR_CUSTOM; ++tv) {
+        assert(tabProvider(tv, 0, SUPERFLIX) == tv);
+        for (int section : {1, 2}) assert(tabProvider(tv, section, tv) == SUPERFLIX);
+        for (int section : {3, 4}) {
+            assert(tabProvider(tv, section, tv) == tv);
+            assert(tabProvider(tv, section, SUPERFLIX) == SUPERFLIX);
+        }
+    }
+    for (int section = 0; section < 5; ++section)
+        assert(tabProvider(NASA, section, NASA) == NASA);
+    puts("OK Brazilian TV, movies and series tabs, search and favourite routing");
     Feed f{SUPERFLIX, 3};
     SuperPages pages{20, 923};
     assert(pages.change(1, 0) == 20 && pages.change(0, 1) == 21);
@@ -128,6 +139,15 @@ void ptTests() {
     d.bytes = d.ready.begin()->second.capacity();
     d.report();
     assert(aheadMs == 6000 && reserveTarget() == 12000);
+    assert(reserveTarget(true) == 1500);
+    assert(!bufferReady(false, 6000, reserveTarget(), 1000, false, 20, 16384, true, 16));
+    assert(bufferReady(true, 6000, reserveTarget(true), 0, false, 6, 4096, true, 16));
+    assert(!bufferReady(true, 0, 1500, 899, false, 6, 4096, true, 16));
+    assert(bufferReady(true, 0, 1500, 900, false, 6, 4096, true, 16));
+    assert(bufferReady(true, 0, 1500, 1500, false, 3, 0, false, 16));
+    assert(!bufferReady(true, 0, 1500, 2000, false, 0, 4096, true, 16));
+    assert(!bufferReady(true, 1500, 1500, 2000, false, 6, 0, true, 16));
+    puts("OK quick refill, audio and frame readiness, independent startup reserve");
     d.index(base, "#EXTM3U\n#EXTINF:6,\nc.ts\n#EXTINF:6,\nd.ts\n");
     assert(!d.bytes && d.ready.empty() && aheadMs == -1);
     string ts = "#EXTM3U\n#EXTINF:6,\nsegment.woff2\n";

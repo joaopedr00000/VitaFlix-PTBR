@@ -32,11 +32,12 @@ int main(int argc, char **argv) {
     if (n < 0) {
         if (n == -2) {
             auto cache = encodeTitles(p.list);
-            auto fp = fopen((prefix(src) + "home.json").c_str(), "wb");
-            if (fp) {
-                fputs(cache.c_str(), fp);
-                fclose(fp);
-            }
+            string name = tab == 1 ? "film" : tab == 2 ? (f.q == "@animes" ? "animes" :
+                          f.q == "@doramas" ? "doramas" : "tv") : "home";
+            auto fp = fopen((prefix(src) + name + ".json").c_str(), "wb");
+            if (!fp) return 11;
+            bool written = fputs(cache.c_str(), fp) >= 0;
+            if (fclose(fp) != 0 || !written) return 11;
         }
         return 0;
     }
@@ -65,7 +66,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     Media m;
-    if (!m.open(c, stream)) {
+    if (!m.open(c, stream, liveSource(src))) {
         puts("media open failed");
         return 4;
     }

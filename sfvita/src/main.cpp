@@ -6,6 +6,8 @@ unsigned sceUserMainThreadStackSize = 2 * 1024 * 1024;
 }
 enum Mode { BROWSE, EPISODES, SEARCH, PLAY, SETTINGS, CHOOSER, EDIT_URL } mode = BROWSE, back = BROWSE;
 string tabs[5];
+struct TabRect { int x, w; };
+TabRect tabRects[5]{};
 const string cacheName[] = {"home", "film", "tv"};
 int tab = 0, pos = 0, which = 0, keypad = 0, pg = 1, loadingPage = 0;
 Page page, show;
@@ -19,14 +21,15 @@ void toast(string t) {
     until = SDL_GetTicks() + 3500;
 }
 int source = IT;
+int browsing = IT;
 int brCategory = 0;
 int superGroup = 0;
-bool superPaged() { return source == SUPERFLIX && (tab == 1 || tab == 2); }
+bool superPaged() { return browsing == SUPERFLIX && (tab == 1 || tab == 2); }
 unsigned lastBrRefresh = 0;
 string brQuery() {
-    if (source == SUPERFLIX && tab == 2)
+    if (browsing == SUPERFLIX && tab == 2)
         return superGroup == 1 ? "@animes" : superGroup == 2 ? "@doramas" : "";
-    return tab == 3 ? queryText : brazilSource(source) ? brazilCategoryKeys[brCategory] : "";
+    return tab == 3 ? queryText : brazilSource(browsing) ? brazilCategoryKeys[brCategory] : "";
 }
 #include "options.hpp"
 void requestPage(Feed feed) {
@@ -48,7 +51,7 @@ void favorite(Title t) {
                         favorites.end());
     else
         favorites.insert(favorites.begin(), t);
-    if (!writeText(save + prefix(source) + "preferiti.json", encodeTitles(favorites)))
+    if (!writeText(save + prefix(browsing) + "preferiti.json", encodeTitles(favorites)))
         toast(tr("Salvataggio non riuscito"));
     else
         toast(old ? tr("Rimosso dai preferiti") : tr("Aggiunto ai preferiti"));
@@ -58,16 +61,38 @@ void favorite(Title t) {
     }
 }
 void readFav() {
-    favorites = decodeTitles(load(save + prefix(source) + "preferiti.json"), source).list;
+    favorites = decodeTitles(load(save + prefix(browsing) + "preferiti.json"), browsing).list;
 }
 bool tabSupported(int t) {
+    if (brazilSource(source)) return true;
     return t == 1 ? bool(support[source] & 1) : t == 2 ? bool(support[source] & 2) : true;
 }
 void configureTabs() {
-    tabs[2] = liveSource(source) ? tr("TV in diretta") : tr("Serie TV");
+    browsing = source;
+    readFav();
+    tabs[0] = tr(brazilSource(source) ? "TV in diretta" : "Home");
+    tabs[2] = liveSource(source) && !brazilSource(source) ? tr("TV in diretta") : tr("Serie TV");
+    if (uiLanguage == PT_BR && (brazilSource(source) || source == SUPERFLIX)) tabs[2] = "Séries";
+    // The same contiguous bounds drive both rendering and touch.
+    int x = 189, gap = uiLanguage == PT_BR ? 12 : 20;
+    for (int i = 0; i < 5; ++i) {
+        int w = tabSupported(i) ? width(tabs[i], 16, 1) + gap : 0;
+        tabRects[i] = {x, w};
+        x += w;
+    }
 }
 void openTab(int t) {
     tab = (t + 5) % 5;
+    int nextProvider = tabProvider(source, tab, browsing);
+    if (nextProvider != browsing) {
+        browsing = nextProvider;
+        queryText.clear();
+        readFav();
+        requested.clear();
+        Guard g(guardUI);
+        cancelArt = true;
+        photos.clear();
+    }
     mode = BROWSE;
     pg = loadingPage = 1;
     pos = 0;
@@ -84,15 +109,18 @@ void openTab(int t) {
         request("");
         return;
     }
-    if (tab < 3 && !(brazilSource(source) && brCategory)) {
-        auto data = load(assets + prefix(source) + cacheName[tab] + ".json");
-        page = source == IT ? parse(data) : decodeTitles(data, source);
-        if (brazilSource(source))
+    if (tab < 3 && !(brazilSource(browsing) && brCategory)) {
+        string name = browsing == SUPERFLIX && tab == 2 && superGroup
+                          ? (superGroup == 1 ? "animes" : "doramas") : cacheName[tab];
+        auto data = load(assets + prefix(browsing) + name + ".json");
+        page = browsing == IT ? parse(data) : decodeTitles(data, browsing);
+        if (brazilSource(browsing))
             for (auto &item : page.list)
                 item.plot = tr(item.plot.c_str());
     }
-    requestPage({source, tab, 1, -1, brQuery()});
-    if (brazilSource(source))
+    logmsg("Tab " + to_string(tab) + " provider=" + names[browsing] + " cache=" + to_string(page.list.size()));
+    requestPage({browsing, tab, 1, -1, brQuery()});
+    if (brazilSource(browsing))
         lastBrRefresh = SDL_GetTicks();
     loading = true;
 }
@@ -102,7 +130,7 @@ void episodes(int season = -1) {
     auto &t = page.list[pos];
     until = 0;
     Page copy;
-    if (source == IT && (t.id == 4828 || t.id == 1955 || t.id == 8427))
+    if (t.src == IT && (t.id == 4828 || t.id == 1955 || t.id == 8427))
         copy = parse(load(assets + to_string(t.id) + ".json"));
     if (season < 0 || copy.season == season)
         show = move(copy);
@@ -110,7 +138,7 @@ void episodes(int season = -1) {
         show.episodes.clear();
         show.season = season;
     }
-    requestPage({source, tab, 1, season, "", t});
+    requestPage({t.src, tab, 1, season, "", t});
     loading = true;
 }
 void receiveAnswers() {
@@ -158,9 +186,12 @@ void receiveAnswers() {
             return;
         }
         if (superPaged()) {
+            int keep = pg == loadingPage && !page.list.empty() ? page.list[pos].id : 0;
             pos = 0;
             pg = loadingPage;
             page = move(r.page);
+            for (size_t i = 0; keep && i < page.list.size(); ++i)
+                if (page.list[i].id == keep) pos = i;
             requested.clear();
             Guard g(guardUI);
             cancelArt = true;
@@ -222,15 +253,15 @@ void navbar() {
     image(logo, 24, 10, 44, 44);
     text(76, 15, "Vita", 25, white, 1);
     text(76 + width("Vita", 25, 1), 15, "Flix", 25, aqua, 1);
-    int x = 199;
     for (int i = 0; i < 5; i++) {
         if (!tabSupported(i))
             continue;
         int w = width(tabs[i], 16, 1);
+        auto rect = tabRects[i];
+        int x = rect.x + (rect.w - w) / 2;
         text(x, 21, tabs[i], 16, tab == i ? aqua : muted, 1);
         if (tab == i)
             box(x, 49, w, 3, aqua);
-        x += w + (uiLanguage == PT_BR ? 12 : 20);
     }
     if (loading && !verify)
         box(235, 59, (SDL_GetTicks() / 8) % 470, 2, aqua);
@@ -258,7 +289,7 @@ void superNavigate(SuperAction action) {
         toast(tr("Fine elenco"));
         return;
     }
-    requestPage({source, tab, loadingPage, -1, brQuery()});
+    requestPage({browsing, tab, loadingPage, -1, brQuery()});
     loading = true;
 }
 void superToolbar() {
@@ -309,15 +340,15 @@ void browse() {
         fade(326, 62, 320, 300, false, 255, 0);
         fade(326, 257, 634, 105, true, 0, 255);
     } else if (auto p = poster(t)) {
-        if (liveSource(source))
+        if (liveSource(browsing))
             image(p, 581, 102, 298, 167, false);
         else
             image(p, 490, 62, 470, 284);
         fade(490, 62, 153, 285, false, 255, 0);
         fade(490, 259, 470, 90, true, 0, 255);
     }
-    text(34, 80, names[source] + "    /    " + labels[source], 14, aqua, 1);
-    string spec = string(liveSource(source) ? tr("TV in diretta")
+    text(34, 80, names[browsing] + "    /    " + labels[browsing] + "    /    0.6.6", 14, aqua, 1);
+    string spec = string(liveSource(browsing) ? tr("TV in diretta")
                          : t.tv             ? tr("Serie TV")
                                             : tr("Film")) +
                   (t.date.empty() ? "" : "   /   " + t.date) + (t.sub ? "   /   SUB ITA" : "");
@@ -329,7 +360,7 @@ void browse() {
     text(32, 108 + (37 - fs) / 2, t.name, fs, white, 1, 525);
     text(34, 161, spec, 16, 0xc0cde0, 1);
     wrap(34, 192,
-         t.plot.empty() ? (liveSource(source) ? names[source] : tr("Trama non disponibile")) : t.plot, 17,
+         t.plot.empty() ? (liveSource(browsing) ? names[browsing] : tr("Trama non disponibile")) : t.plot, 17,
          438, 3);
     pill(34, 270, 142, 40, aqua);
     text(46, 281, t.tv ? tr("X   Episodi") : tr("X   Guarda"), 16, ink, 1);
@@ -339,7 +370,7 @@ void browse() {
         superToolbar();
     else {
         text(34, 326,
-             brazilSource(source) && (tab == 0 || tab == 2)
+             brazilSource(browsing) && tab == 0
                  ? tr(brazilCategoryLabels[brCategory]) + "     " + tr("SELECT + frecce: categorie")
              : tab == 0 ? tr("In evidenza")
              : tab == 3 ? tr("Risultati") + " / " + queryText
@@ -356,7 +387,7 @@ void browse() {
             pill(x - 4, y - 4, w + 8, h + 8, aqua, 4);
         auto p = poster(a);
         if (p) {
-            if (liveSource(source)) {
+            if (liveSource(browsing)) {
                 box(x, y, w, h, panel);
                 image(p, x + 7, y + 14, w - 14, 57, false);
                 wrap(x + 6, y + 79, a.name, 13, w - 12, 3, white);
@@ -382,7 +413,7 @@ void episodeView() {
         box(0, 0, 960, 544, ink, 175);
         fade(0, 0, 640, 544, false, 243, 0);
     }
-    text(34, 33, names[source] + "    /    " + tr("Serie TV"), 15, aqua, 1);
+    text(34, 33, names[browsing] + "    /    " + tr("Serie TV"), 15, aqua, 1);
     text(32, 76, t.name, 30, white, 1, 440);
     image(poster(t), 34, 139, 145, 215);
     if (!show.episodes.empty()) {
@@ -468,7 +499,7 @@ void input(unsigned k) {
                 requested.clear();
                 queryText.clear();
                 show = {};
-                readFav();
+                configureTabs();
                 openTab(0);
             } else if (loading)
                 openTab(tab);
@@ -555,7 +586,7 @@ void input(unsigned k) {
                           dx < 0 ? SuperAction::PrevPage : SuperAction::NextPage);
         return;
     }
-    if (mode == BROWSE && brazilSource(source) && (tab == 0 || tab == 2) && dx && (k & SCE_CTRL_SELECT)) {
+    if (mode == BROWSE && brazilSource(browsing) && tab == 0 && dx && (k & SCE_CTRL_SELECT)) {
         brCategory = (brCategory + brazilCategoryCount + dx) % brazilCategoryCount;
         openTab(tab);
         return;
@@ -602,10 +633,10 @@ void input(unsigned k) {
     if (page.list.empty())
         return;
     int next = pos + dx + 8 * dy;
-    if (source != SUPERFLIX && next >= int(page.list.size()) && (tab > 0 || liveSource(source)) && tab < 4 && !loading &&
-        pg < (liveSource(source) ? 120 : 20)) {
+    if (browsing != SUPERFLIX && next >= int(page.list.size()) && (tab > 0 || liveSource(browsing)) && tab < 4 && !loading &&
+        pg < (liveSource(browsing) ? 120 : 20)) {
         loadingPage = pg + 1;
-        requestPage({source, tab, loadingPage, -1, brQuery()});
+        requestPage({browsing, tab, loadingPage, -1, brQuery()});
         loading = true;
     }
     pos = max(0, min(next, int(page.list.size()) - 1));
@@ -627,7 +658,7 @@ int main(int argc, char **argv) {
     sceIoMkdir("ux0:data/streamflix", 0777);
     if (auto f = fopen((save + "vita.log").c_str(), "w"))
         fclose(f);
-    logmsg("Avvio 0.6.5 VitaFlix PT-BR");
+    logmsg("Avvio 0.6.6 VitaFlix PT-BR");
     scePowerSetArmClockFrequency(444);
     sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
     SceNetInitParam np{malloc(2 << 20), 2 << 20, 0};
@@ -652,23 +683,20 @@ int main(int argc, char **argv) {
     fonts[1].init("Bold");
     logo = picture(load(assets + "icon.png"));
     systemLocale();
-    tabs[0] = tr("Home");
     tabs[1] = tr("Film");
-    tabs[2] = tr("Serie TV");
     tabs[3] = tr("Cerca");
     tabs[4] = tr("Preferiti");
     hasLocalList = !brParse(brRead(brPath("iptv.m3u")), BR_CUSTOM).empty();
     loadConfig();
     source = config.provider;
     loadStars();
-    configureTabs();
-    logmsg("Locale " + systemCode() + " provider " + names[source]);
-    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 #ifdef UI_TEST
     verify = true;
     source = config.provider = defaultProvider();
 #endif
-    readFav();
+    configureTabs();
+    logmsg("Locale " + systemCode() + " provider " + names[source]);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
     openTab(0);
     logmsg("Home " + to_string(page.list.size()));
     if (firstChoice)
@@ -719,10 +747,10 @@ int main(int argc, char **argv) {
             continue;
         }
         receiveAnswers();
-        if (mode == BROWSE && brazilSource(source) && (tab == 0 || tab == 2) && !loading && pg == 1 &&
+        if (mode == BROWSE && brazilSource(browsing) && tab == 0 && !loading && pg == 1 &&
             now >= lastBrRefresh && now - lastBrRefresh >= 15u * 60u * 1000u) {
             lastBrRefresh = now;
-            requestPage({source, tab, 1, -1, brQuery()});
+            requestPage({browsing, tab, 1, -1, brQuery()});
             loading = true;
         }
         SDL_SetRenderDrawColor(renderer, 9, 13, 20, 255);

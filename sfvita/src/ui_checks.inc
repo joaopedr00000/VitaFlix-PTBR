@@ -16,12 +16,42 @@ if (frames == 23) {
             check(brCategory == 1 && brQuery() == "@movies", "Brazil categories");
             input(SCE_CTRL_SELECT | SCE_CTRL_LEFT);
             check(brCategory == 0, "reset category");
+            input(SCE_CTRL_RTRIGGER);
+            check(tab == 1 && tabs[1] == "Filmes" && browsing == SUPERFLIX &&
+                  page.list.size() == 30 && !page.list[0].tv, "films via R and bundled catalogue");
+        } else {
+            exiting = true;
         }
-        exiting = true;
     } else {
         input(SCE_CTRL_CROSS);
         check(mode == EDIT_URL && draft.url.empty(), "empty editor via X");
     }
+}
+if (uiLanguage == PT_BR && frames >= 24) {
+    auto tapTab = [](int i) {
+        auto rect = tabRects[i];
+        touchAction(rect.x + rect.w / 2, 30, 0, 0);
+    };
+    if (frames == 26) {
+        shot(10);
+        tapTab(2);
+        check(tab == 2 && tabs[2] == "Séries" && browsing == SUPERFLIX &&
+              page.list.size() == 30 && page.list[0].tv, "series via touch and bundled catalogue");
+    }
+    if (frames == 29) {
+        shot(11);
+        touchAction(196, 332, 0, 0);
+        check(superGroup == 1 && !page.list.empty(), "anime via touch");
+        touchAction(310, 332, 0, 0);
+        check(superGroup == 2 && !page.list.empty(), "doramas via touch");
+        tapTab(1);
+        check(tab == 1 && !page.list.empty() && !page.list[0].tv, "films via touch");
+        input(SCE_CTRL_LTRIGGER);
+        check(tab == 0 && tabs[0] == "TV ao vivo" && browsing == BR_ALL &&
+              config.provider == BR_ALL && !page.list.empty(), "return to live TV via L");
+        exiting = true;
+    }
+    continue;
 }
 auto typeUrl = [](const string &value) {
     for (char c : value) {

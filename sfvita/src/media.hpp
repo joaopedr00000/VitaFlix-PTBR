@@ -37,9 +37,23 @@ atomic<int> availableWindowMs{0};
 atomic<bool> cacheSaturated{false};
 constexpr int prefetchSegments = 48;
 constexpr int prefetchMaxMs = 180000;
-int reserveTarget() {
+int reserveTarget(bool recovering = false) {
     int window = availableWindowMs.load();
-    return window > 0 ? min(bufferGoal, window) : bufferGoal;
+    int target = recovering ? 1500 : bufferGoal;
+    return window > 0 ? min(target, window) : target;
+}
+// A refill only needs a short playable runway. Prefetch keeps filling the
+// full configured reserve in parallel, even after playback resumes.
+bool bufferReady(bool recovering, int ahead, int goal, unsigned waited, bool full,
+                 unsigned pictures, int audioSamples, bool audioClock, int startupFrames) {
+    if (!pictures) return false;
+    if (recovering) {
+        bool audioReady = !audioClock || audioSamples >= 4096 || full;
+        return audioReady && (full || (pictures >= 6 && (ahead < 0 || ahead >= goal || waited >= 900)) ||
+                              (waited >= 1500 && pictures >= 3));
+    }
+    return (ahead < 0 || ahead >= goal || cacheSaturated || waited >= unsigned(min(30000, goal + 5000))) &&
+           (pictures >= unsigned(startupFrames) || full) && (audioSamples >= 16384 || !audioClock || full);
 }
 struct Download {
     struct Segment {
@@ -70,7 +84,10 @@ struct Download {
     static constexpr unsigned limit = 36u << 20;
     static constexpr unsigned maxReady = prefetchSegments * 2;
     size_t budget = limit;
-    void init(const Stream &s) {
+    bool live = false;
+    atomic<bool> initialPlaylist{true};
+    void init(const Stream &s, bool isLive) {
+        live = isLive;
         stream = s;
         m.init();
         aheadMs = -1;
@@ -109,8 +126,12 @@ struct Download {
             }
             return load(save + name);
         }
-        if (url == stream.url && !stream.manifest.empty())
+        // Reuse the resolver's response once, then refresh sliding playlists
+        // from the network. A generated master with separate audio stays fixed.
+        if (url == stream.url && !stream.manifest.empty() &&
+            (!live || stream.manifest.find("#EXTINF:") == string::npos || initialPlaylist.exchange(false))) {
             return stream.manifest;
+        }
         return c.get(url, stop, stream.referer, 12 << 20).data;
     }
     void index(const string &url, const string &text) {
@@ -225,6 +246,7 @@ struct Download {
     }
     void loop(Worker &w) {
         Client c(stream.language);
+        if (live) c.liveTimeouts();
         while (!quit && !cancelled) {
             string url;
             {
@@ -239,7 +261,7 @@ struct Download {
                 continue;
             }
             string data;
-            for (int attempt = 0; attempt < 3 && !quit && !cancelled && !w.stop && data.empty(); ++attempt) {
+            for (int attempt = 0; attempt < (live ? 1 : 3) && !quit && !cancelled && !w.stop && data.empty(); ++attempt) {
                 if (attempt) for (int ms = 0; ms < attempt * 200 && !quit && !cancelled && !w.stop; ms += 20) sleepMS(20);
                 if (!quit && !cancelled && !w.stop) data = get(c, url, &w.stop);
             }
@@ -374,7 +396,7 @@ struct Download {
             if (data.empty())
                 misses++;
         }
-        for (int n = 0; n < 3 && !cancelled && data.empty(); n++) {
+        for (int n = 0; n < (live ? 2 : 3) && !cancelled && data.empty(); n++) {
             if (n) for (int ms = 0; ms < n * 200 && !cancelled; ms += 20) sleepMS(20);
             if (!cancelled) data = get(c, url, &cancelled);
         }
@@ -463,11 +485,12 @@ struct Media {
             avcodec_free_context(&c);
         return c;
     }
-    bool open(Client &cli, const Stream &s) {
+    bool open(Client &cli, const Stream &s, bool live = false, bool reconnect = false) {
         av_log_set_level(AV_LOG_QUIET);
         mainClient = &cli;
         downloads = &cache;
-        cache.init(s);
+        if (live) cli.liveTimeouts();
+        cache.init(s, live);
         f = avformat_alloc_context();
         if (!f || !pkt || !frame)
             return false;
@@ -480,7 +503,7 @@ struct Media {
             av_dict_set(&o, k, "0", 0);
         av_dict_set(&o, "protocol_whitelist", "crypto,https", 0);
         // Start at the earliest available live segment to build a safety reserve.
-        av_dict_set(&o, "live_start_index", "0", 0);
+        av_dict_set(&o, "live_start_index", live && reconnect ? "-3" : "0", 0);
         int ret = avformat_open_input(&f, s.url.c_str(), av_find_input_format("hls"), &o);
         av_dict_free(&o);
         if (ret < 0 || avformat_find_stream_info(f, nullptr) < 0)

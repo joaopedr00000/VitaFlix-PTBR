@@ -91,6 +91,13 @@ string localeLabel(int lang) {
 bool brazilSource(int id) {
     return id >= BR_ALL && id <= BR_CUSTOM;
 }
+// The selected TV provider remains saved. Search and favourites follow the
+// last catalogue visited, with independent storage for channels and titles.
+int tabProvider(int selected, int tab, int previous) {
+    if (!brazilSource(selected) || tab == 0) return selected;
+    if (tab == 1 || tab == 2 || previous == SUPERFLIX) return SUPERFLIX;
+    return selected;
+}
 int languageOf(int id) {
     if (brazilSource(id) || id == SUPERFLIX)
         return BR_ALL;

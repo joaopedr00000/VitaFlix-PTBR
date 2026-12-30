@@ -79,7 +79,7 @@ void selectProvider() {
     queryText.clear();
     brCategory = 0;
     show = {};
-    readFav();
+    superGroup = 0;
     configureTabs();
     openTab(0);
     if (!saveConfig())

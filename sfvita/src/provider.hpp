@@ -224,7 +224,7 @@ struct Client {
         curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
         curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
         curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-        curl_easy_setopt(c, CURLOPT_USERAGENT, "VitaFlix/0.6.5-PTBR");
+        curl_easy_setopt(c, CURLOPT_USERAGENT, "VitaFlix/0.6.6-PTBR");
         headers = curl_slist_append(nullptr, ("Accept-Language: " + lang + ",en;q=0.5").c_str());
         curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
@@ -241,6 +241,12 @@ struct Client {
 #ifdef __vita__
         curl_easy_setopt(c, CURLOPT_CAINFO, "app0:data/ca.pem");
 #endif
+    }
+    void liveTimeouts() {
+        if (!c) return;
+        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 4L);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 4L);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, 12L);
     }
     ~Client() {
         if (c)

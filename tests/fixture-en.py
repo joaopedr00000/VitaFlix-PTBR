@@ -7,7 +7,7 @@ test.mkdir(exist_ok=True)
 for path in ('src','assets','vendor'):
     shutil.copytree(base/'sfvita'/path,test/path,dirs_exist_ok=True)
 shutil.copyfile(base/'sfvita/vita.ld',test/'vita.ld')
-(test/'build.sh').write_text((base/'sfvita/build.sh').read_text().replace('VitaFlix-0.6.5-PTBR.vpk','Bench.vpk').replace('-O3 ', '-O2 '))
+(test/'build.sh').write_text((base/'sfvita/build.sh').read_text().replace('VitaFlix-0.6.6-PTBR.vpk','Bench.vpk').replace('-O3 ', '-O2 '))
 driver=(base/'tests/bench.cpp').read_text().replace('player.start(0,0,"av-test");','''uiLanguage=EN;
  player.item.src=EN;
  player.item.id=123;

@@ -327,6 +327,9 @@ string field(const string &x, const char *k) {
 }
 struct PlaybackAttempts {
     set<string> tried;
+    vector<string> liveCandidates;
+    string lastLive;
+    bool reopened = false;
     int switches = 0, resumeMs = 0;
     bool retry(int src, int position, int duration, bool failed) {
         if (switches >= 7 || tried.empty()) return false;
@@ -347,6 +350,7 @@ struct Resolver {
     Stream stream;
     set<string> seen;
     set<string> *attempted = nullptr;
+    PlaybackAttempts *session = nullptr;
     bool nextServer(const string &id) {
         return !ended() && (!attempted || attempted->insert(id).second);
     }
@@ -450,21 +454,32 @@ struct Resolver {
         }
     }
     void live() {
-        vector<string> candidates;
-        if (brazilSource(t.src)) {
-            candidates = brazilURLs(c, t, stop);
-        } else {
-            auto r = c.get(roots[t.src], stop, "", 6500000);
-            string unused;
-            playlistItems(t.src, r.data, "", 1, t.slug, unused, &candidates);
+        vector<string> local;
+        auto &candidates = session ? session->liveCandidates : local;
+        if (candidates.empty()) {
+            if (brazilSource(t.src)) {
+                candidates = brazilURLs(c, t, stop);
+            } else {
+                auto r = c.get(roots[t.src], stop, "", 6500000);
+                string unused;
+                playlistItems(t.src, r.data, "", 1, t.slug, unused, &candidates);
+            }
         }
+        c.liveTimeouts();
+        auto connect = [&](const string &candidate) {
+            if (!playlist(candidate, "")) return false;
+            if (session) session->lastLive = candidate;
+            return true;
+        };
         for (const auto &candidate : candidates) {
-            if (ended()) break;
-            if (!nextServer(candidate) || !playlist(candidate, "")) continue;
-            if (stream.manifest.find("#EXTINF:") != string::npos &&
-                !hasAny(stream.manifest, {"#EXT-X-ENDLIST"}))
-                stream.manifest.clear();
-            return;
+            if (ended()) return;
+            if (nextServer(candidate) && connect(candidate)) return;
+        }
+        // A single-URL channel can still recover from a temporary Wi-Fi drop.
+        if (!ended() && session && !session->reopened && !session->lastLive.empty()) {
+            session->reopened = true;
+            logmsg("Live: reopening last playlist");
+            connect(session->lastLive);
         }
     }
     template<class Http, class Open> void superflix(Http &http, Open open) {
