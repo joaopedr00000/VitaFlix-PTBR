@@ -1,0 +1,15 @@
+provider=0 tab=2 status=200 items=60
+season status=200 seasons=1 episodes=2
+id=66772 season=1 ep=1 target=720
+Traccia 1 aac
+H264=1280x720 duration=3618
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=21 end_ms=10031 frames=241 PCM=485376 EOF=0 ahead_hits=1
+seek=1809 result=0
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=1808036 end_ms=1814042 frames=145 PCM=292864 EOF=0 ahead_hits=1
+seek=3609 result=0
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=3608043 end_ms=3618887 frames=261 PCM=528384 EOF=1 ahead_hits=2
+PASS
+exit=0

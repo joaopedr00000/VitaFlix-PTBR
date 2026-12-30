@@ -1,0 +1,15 @@
+provider=21 tab=2 status=200 items=25
+season status=200 seasons=1 episodes=2
+id=1389052979 season=1 ep=1 target=720
+Traccia 1 aac
+H264=1280x720 duration=1335
+PCM 2ch 44100 Hz -> stereo 48000 Hz
+sample start_ms=1 end_ms=12013 frames=361 PCM=580668 EOF=0 ahead_hits=1
+seek=667 result=0
+PCM 2ch 44100 Hz -> stereo 48000 Hz
+sample start_ms=666667 end_ms=672673 frames=181 PCM=291997 EOF=0 ahead_hits=1
+seek=1326 result=0
+PCM 2ch 44100 Hz -> stereo 48000 Hz
+sample start_ms=1324324 end_ms=1335735 frames=343 PCM=566178 EOF=1 ahead_hits=2
+PASS
+exit=0

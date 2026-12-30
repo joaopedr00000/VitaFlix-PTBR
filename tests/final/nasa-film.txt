@@ -1,0 +1,14 @@
+provider=21 tab=1 status=200 items=59
+id=594061303 season=0 ep=0 target=720
+Traccia 1 aac
+H264=1280x720 duration=3763
+PCM 2ch 44100 Hz -> stereo 48000 Hz
+sample start_ms=1 end_ms=12013 frames=361 PCM=580668 EOF=0 ahead_hits=1
+seek=1881 result=0
+PCM 2ch 44100 Hz -> stereo 48000 Hz
+sample start_ms=1882882 end_ms=1888888 frames=181 PCM=291997 EOF=0 ahead_hits=1
+seek=3754 result=0
+PCM 2ch 44100 Hz -> stereo 48000 Hz
+sample start_ms=3756754 end_ms=3766564 frames=295 PCM=489274 EOF=1 ahead_hits=2
+PASS
+exit=0

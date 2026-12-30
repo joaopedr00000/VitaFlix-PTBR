@@ -1,0 +1,8 @@
+provider=20 tab=0 status=200 items=8
+id=1748662169 season=0 ep=0 target=720
+Traccia 1 aac
+H264=1280x720 duration=0
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=99 end_ms=8107 frames=241 PCM=390144 EOF=0 ahead_hits=0
+PASS
+exit=0

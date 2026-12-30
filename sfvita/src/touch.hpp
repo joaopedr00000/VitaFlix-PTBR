@@ -6,15 +6,23 @@ void touchAction(int x, int y, int dx, int dy) {
         pickerTap(x, y, dx, dy);
         return;
     }
+    if (mode == EDIT_URL) {
+        if (!swipe)
+            urlTap(x, y);
+        return;
+    }
     if (mode == SETTINGS) {
         if (y >= 468) {
             input(SCE_CTRL_START);
             return;
         }
-        if (y >= 101 && y < 455) {
-            optionRow = min(5, (y - 101) / 59);
-            if (!optionRow) {
-                pickProvider();
+        int row = (y - optionsTop) / optionStep();
+        if (x >= 34 && x < 926 && y >= optionsTop && row < optionCount() &&
+            (y - optionsTop) % optionStep() < optionStep() - 8) {
+            optionRow = row;
+            if (!row || urlRow(row)) {
+                if (!swipe)
+                    input(SCE_CTRL_CROSS);
                 return;
             }
             changeOption(swipe ? (dx > 0 ? 1 : -1) : (x < 500 ? -1 : 1));
@@ -137,13 +145,17 @@ void touchAction(int x, int y, int dx, int dy) {
                                 : (dy < 0 ? SCE_CTRL_RTRIGGER : SCE_CTRL_LTRIGGER));
         return;
     }
-    if (page.list.empty()) {
-        input(tab == 3 ? SCE_CTRL_TRIANGLE : SCE_CTRL_SELECT);
+    if (superPaged() && y >= SuperButton::top && y < SuperButton::top + SuperButton::height) {
+        superNavigate(superHit(x, y, tab == 2));
         return;
     }
-    if (brazilSource(source) && (tab == 0 || tab == 2) && y >= 320 && y < 355) {
-        brCategory = (brCategory + 1) % brazilCategoryCount;
-        openTab(tab);
+    if (superPaged() && y >= 514) return;
+    if (brazilSource(source) && (tab == 0 || tab == 2) && y >= 315 && y < 355) {
+        input(SCE_CTRL_SELECT | (x < 350 ? SCE_CTRL_LEFT : SCE_CTRL_RIGHT));
+        return;
+    }
+    if (page.list.empty()) {
+        input(tab == 3 ? SCE_CTRL_TRIANGLE : SCE_CTRL_SELECT);
         return;
     }
     if (y >= 355 && y < 514 && x >= 31 && x < 935) {
@@ -166,7 +178,7 @@ void pollTouch() {
     static int sx, sy, x, y;
     static Mode began;
     SceTouchData now{};
-    if (!config.touch && mode != SETTINGS && mode != CHOOSER) {
+    if (!config.touch && mode != SETTINGS && mode != CHOOSER && mode != EDIT_URL) {
         down = false;
         return;
     }

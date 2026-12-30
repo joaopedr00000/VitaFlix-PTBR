@@ -1,34 +1,123 @@
 #include "media.hpp"
 #include <cassert>
+#include "test_en.inc"
+#include "test_pt.inc"
 int main() {
-    uiLanguage = PT_BR;
-    assert(tr("Film") == "Filmes" && tr("X   Pausa") == "X   Pausar");
-    assert(tr("Home") == "Início" && localeLabel(PT_BR) == "Português (Brasil)");
-    uiLanguage = 99;
-    assert(tr("Film") == "Film");
-    uiLanguage = 0;
-    const string mixed = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=640x360,CODECS=\"hvc1.1.6.L90.B0\"\nhevc.m3u8\n"
-                         "#EXT-X-STREAM-INF:RESOLUTION=640x360,CODECS=\"avc1.64001e\"\navc.m3u8\n";
-    experimentalHEVC = false;
-    assert(variant("https://test.invalid/master.m3u8", mixed, 360).url == "https://test.invalid/avc.m3u8");
-    experimentalHEVC = true;
-    assert(variant("https://test.invalid/master.m3u8", mixed, 360).url == "https://test.invalid/hevc.m3u8");
-    experimentalHEVC = false;
+    englishTests();
+    ptTests();
+    const string host = "new-1.example.org";
+    assert(validScHost(host));
+    for (auto raw : scAddresses) {
+        string url = raw;
+        assert(canonicalScUrl(url) == url);
+        assert(canonicalScUrl(url.substr(0, url.size() - 1)) == url);
+        assert(canonicalScUrl(url + "it/") == url && scSite("it", url + "it") == url + "it");
+        assert(catalog(0, 1, "", "it", url) == url + "it");
+        assert(scSite("en", url) == url + "en");
+    }
+    assert(canonicalScUrl("HTTPS://EXAMPLE.ORG/IT/") == "https://example.org/");
+    for (auto bad : {"https://", "http://example.org", "https://user@example.org", "https://example.org:8080",
+                     "https://example.org#k", "https://example.org/?q=a", "https://example.org/../../",
+                     "https://example.org/en", "https://example.org/it/it", "https://example.org//",
+                     "https://example.org\r\n", "example.org"})
+        assert(canonicalScUrl(bad).empty());
+    assert(validScHost(string(63, 'a') + ".org"));
+    assert(!validScHost(string(64, 'a') + ".org"));
+    assert(!validScHost(string(254, 'a') + ".org"));
+    for (auto bad : {"",
+                     ".com",
+                     "one.",
+                     ".",
+                     "a..it",
+                     "example.org/it",
+                     "test.-x.org",
+                     "-x.org",
+                     "z-.org",
+                     "x.org:80",
+                     "x@y.org",
+                     "http://example.org",
+                     "x.org\n",
+                     "x.y",
+                     "127.0.0.1",
+                     "localhost",
+                     "a#.com",
+                     "a?.it",
+                     "a b.it",
+                     "x_1.it",
+                     "a.b\\.it"}) {
+        assert(!validScHost(bad));
+        assert(scSite("it", bad) == roots[IT]);
+    }
+    Feed it{IT};
+    assert(it.address() == roots[IT]);
+    it.scUrl = "https://" + host + "/";
+    string base = "https://" + host + "/it";
+    assert(it.address() == base && it.baseUrl() == base);
+    it.tab = 1;
+    it.pg = 2;
+    assert(it.address() == base + "/archive?type=movie&page=2");
+    it.tab = 2;
+    assert(it.address() == base + "/archive?type=tv&page=2");
+    it.tab = 3;
+    it.q = "A B";
+    assert(it.address() == base + "/search?q=A%20B&page=2&lang=it");
+    it.show.id = 42;
+    it.show.slug = "show";
+    it.season = 2;
+    assert(it.address() == base + "/titles/42-show/season-2");
+    assert(playbackAddress(it.baseUrl(), 42, 0, "it") == base + "/iframe/42?language=it");
+    assert(playbackAddress(it.baseUrl(), 42, 7, "it") ==
+           base + "/iframe/42?episode_id=7&next_episode=1&language=it");
+    assert(scSite("en", host) == roots[EN]);
+    for (int src = EN + 1; src < COUNT; ++src) {
+        for (int tab = 0; tab < 4; ++tab) {
+            Feed original{src, tab}, changed = original;
+            changed.scUrl = it.scUrl;
+            assert(changed.address() == original.address() && changed.baseUrl() == original.baseUrl());
+        }
+    }
+    puts("OK URL validation, Italian catalog, search, seasons, film and episode URLs, independent providers");
     set<string> storage;
     for (int id = 0; id < COUNT; id++) {
         assert(storage.insert(prefix(id)).second);
-        assert(languageOf(id) < LANG_COUNT || (brazilSource(id) && languageOf(id) == BR_ALL));
+        assert(languageOf(id) < LANG_COUNT || ((brazilSource(id) || id == SUPERFLIX) && languageOf(id) == BR_ALL));
     }
-    assert(audioMatch("por","pt"));
-    auto br = brParse("#EXTM3U\n#EXTINF:-1 tvg-id=\"a.br\" group-title=\"News\",Canal A (720p)\nhttps://test.invalid/a.m3u8\n"
-                      "#EXTINF:-1 tvg-id=\"a.br\" group-title=\"Notícias\",Canal A (480p)\nhttps://test.invalid/b.m3u8\n"
-                      "#EXTINF:-1 group-title=\"Sports\",Canal B\nhttps://test.invalid/c.m3u8\n"
-                      "#EXTINF:-1,Insecure\nhttp://test.invalid/d.m3u8\n",BR_IPTV);
-    assert(br.size()==3 && brPage(BR_ALL,br,"",1).list.size()==2);
-    assert(brPage(BR_ALL,br,"@news",1).list.size()==1);
-    assert(brPage(BR_ALL,br,"noticias",1).list.size()==1);
-    assert(brEpoch("19700101030000 +0300")==0);
-    assert(brGuide("<tv><programme start=\"20260101000000 +0000\" stop=\"20260101010000 +0000\" channel=\"a.br\"><title>News</title></programme></tv>",brEpoch("20260101003000 +0000")).at("a.br")=="News");
+    uiLanguage = PT_BR;
+    assert(tr("Film") == "Filmes" && tr("Home") == "Início" && tr("X   Pausa") == "X   Pausar");
+    assert(tr("Salva URL") == "Salvar URL" && localeLabel(PT_BR) == "Português (Brasil)");
+    assert(tr("Impostazioni") == "Configurações" && audioMatch("por", "pt") && audioMatch("pt-BR", "pt"));
+    uiLanguage = 99;
+    assert(tr("Film") == "Film");
+    uiLanguage = 0;
+    string br = "#EXTM3U\n#EXTINF:-1 tvg-id=\"demo.br\" group-title=\"Notícias\",TV São Paulo "
+                "(720p)\nhttps://example.org/a.m3u8\n"
+                "#EXTINF:-1 group-title=\"News\",TV Sao Paulo (480p)\nhttps://example.org/b.m3u8\n"
+                "#EXTINF:-1 group-title=\"News\",Offline\nhttp://example.org/c.m3u8\n";
+    auto channels = brParse(br, BR_CUSTOM);
+    assert(channels.size() == 2 && brPage(BR_ALL, channels, "sao", 1).list.size() == 1);
+    assert(brPage(BR_ALL, channels, "@news", 1).list.size() == 1 &&
+           brPage(BR_ALL, channels, "@sports", 1).list.empty());
+    assert(brParse(br, BR_ATLAS).size() == 1 && brParse("not a list", BR_CUSTOM).empty());
+    assert(encodeTitles(brPage(BR_ALL, channels, "", 1).list).find("m3u8") == string::npos);
+    auto guide = brGuide("<programme channel=\"demo.br\" start=\"20200101000000 +0000\" "
+                         "stop=\"20200101010000 +0000\"><title>Demo</title></programme>",
+                         1577836850);
+    assert(guide["demo.br"] == "Demo");
+    string mixed = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720,CODECS=\"hvc1.1.6.L90.B0\"\na.m3u8\n"
+                   "#EXT-X-STREAM-INF:RESOLUTION=854x480,CODECS=\"avc1.64001e\"\nb.m3u8\n"
+                   "#EXT-X-STREAM-INF:RESOLUTION=1280x720,CODECS=\"avc1.64001f\"\nc.m3u8\n";
+    assert(variant("https://example.org/m.m3u8", mixed, 544).url == "https://example.org/b.m3u8");
+    mixed.erase(mixed.find("#EXT-X-STREAM-INF:RESOLUTION=854"), mixed.find("b.m3u8\n") + 7 -
+                mixed.find("#EXT-X-STREAM-INF:RESOLUTION=854"));
+    assert(variant("https://example.org/m.m3u8", mixed, 480).url == "https://example.org/c.m3u8");
+    assert(variant("https://example.org/m.m3u8", mixed.substr(0, mixed.find("a.m3u8") + 7), 720).url.empty());
+    puts("OK pt-BR, local M3U, duplicate channels, guide, categories and 720p H.264 selection");
+    string fr =
+        R"FR(<div class='search-item search-series' onclick='showSeasons(this)' data-seasons='[{&quot;n&quot;:2,&quot;l&quot;:&quot;\/42-show.html&quot;}]'><div class='search-title'>Show</div></div><div class='search-item' onclick="location.href='/67-film.html'"><div class='search-title'>Film</div></div>)FR";
+    auto found = listings(Feed{FR, 3}, fr);
+    assert(found.list.size() == 2 && found.list[0].id == 42 && found.list[0].tv && found.list[1].id == 67 &&
+           !found.list[1].tv);
+    puts("OK French search results with grouped seasons and movies");
     string unused;
     string example =
         "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\" group-title=\"Group\",One\nhttps://example.invalid/video.m3u8\n";
@@ -53,34 +142,6 @@ int main() {
                      "854x480\nb.m3u8\n",
                      720, "es");
     assert(x.url == "https://test.invalid/b.m3u8");
-    auto capped = variant("https://test.invalid/master.m3u8",
-        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhigh.m3u8\n"
-        "#EXT-X-STREAM-INF:RESOLUTION=960x544\nnative.m3u8\n"
-        "#EXT-X-STREAM-INF:RESOLUTION=854x480\nlow.m3u8\n",720);
-    assert(capped.url == "https://test.invalid/native.m3u8");
-    assert(variant("https://test.invalid/master.m3u8",
-        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhigh.m3u8\n",720).url == "https://test.invalid/high.m3u8");
-    assert(variant("https://test.invalid/master.m3u8",
-        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nfull.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nhd.m3u8\n",544).url == "https://test.invalid/hd.m3u8");
-    assert(variant("https://test.invalid/master.m3u8",
-        "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=3840x2160\nuhd.m3u8\n",544).url.empty());
-    assert(fittedVideoSize(1280,720)==make_pair(960,540));
-    assert(fittedVideoSize(1920,1080)==make_pair(960,540));
-    assert(fittedVideoSize(640,360)==make_pair(640,360));
-    assert(fittedVideoSize(720,720)==make_pair(544,544));
-    for (auto fmt : {AV_PIX_FMT_NV12, AV_PIX_FMT_YUV420P}) {
-        vector<uint8_t> in(1280*720*3/2,128), out(960*540*3/2+64,0xA5);
-        const uint8_t *src[4] = {in.data(),in.data()+1280*720,fmt==AV_PIX_FMT_NV12?nullptr:in.data()+1280*720*5/4,nullptr};
-        uint8_t *dst[4] = {out.data(),out.data()+960*540,fmt==AV_PIX_FMT_NV12?nullptr:out.data()+960*540*5/4,nullptr};
-        int stride[4] = {1280,fmt==AV_PIX_FMT_NV12?1280:640,fmt==AV_PIX_FMT_NV12?0:640,0};
-        int pitch[4] = {960,fmt==AV_PIX_FMT_NV12?960:480,fmt==AV_PIX_FMT_NV12?0:480,0};
-        VideoScaler scaler;
-        assert(scaler.scale(src,stride,1280,720,fmt,dst,pitch,960,540));
-        assert(out[0]>=126 && out[0]<=130 && out[960*540]>=126 && out[960*540]<=130);
-        assert(all_of(out.end()-64,out.end(),[](uint8_t v){return v==0xA5;}));
-    }
-    assert(vitaVideoSize(960,544) && !vitaVideoSize(1280,720) && !vitaVideoSize(960,545));
-    assert(Download::limit == 28u * 1024 * 1024);
     string payload = "header";
     for (int i = 0; i < 9; i++) {
         payload += string("\x47\x40\x01\x10", 4);

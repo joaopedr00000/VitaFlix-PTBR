@@ -235,9 +235,6 @@ int request(string url, Feed feed = {}) {
         tasks.push_back({serial, url, {}, move(feed)});
     return serial;
 }
-void requestPage(Feed feed) {
-    request(feed.address(), feed);
-}
 struct Tex {
     SDL_Texture *t;
     int stamp;

@@ -1,0 +1,14 @@
+provider=0 tab=1 status=200 items=60
+id=66766 season=0 ep=0 target=720
+Traccia 0 aac
+H264=1280x720 duration=6172
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=83 end_ms=10083 frames=241 PCM=484352 EOF=0 ahead_hits=2
+seek=3086 result=0
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=3080083 end_ms=3086083 frames=145 PCM=292864 EOF=0 ahead_hits=2
+seek=6163 result=0
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+sample start_ms=6160083 end_ms=6172792 frames=306 PCM=618496 EOF=1 ahead_hits=4
+PASS
+exit=0

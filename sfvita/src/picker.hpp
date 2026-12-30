@@ -20,6 +20,8 @@ void populate(int sel = -1) {
     choices.clear();
     int language = filters[filterIdx];
     for (int i = 0; i < COUNT; i++) {
+        if (!selectable(i))
+            continue;
         if (language == -2 && !stars.count(i))
             continue;
         if (language >= 0 && languageOf(i) != language)

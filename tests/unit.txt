@@ -1,1 +1,45 @@
+dl/curl-mbedtls.tar.xz: OK
+dl/ff.tar.xz: OK
+dl/libwebp.tar.xz: OK
+dl/mbedtls.tar.xz: OK
+dl/zstd.tar.xz: OK
+SC EN play #1 HTTP/curl -6
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -7
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -28
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -35
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -47
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -52
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -56
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl 404
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl 410
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl 502
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl 503
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl 504
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl 200
+SC EN play recovered via #2
+SC EN play #1 HTTP/curl -60
+SC EN play #1 HTTP/curl 401
+SC EN play #1 HTTP/curl 403
+SC EN play #1 HTTP/curl 429
+SC EN play #1 HTTP/curl 451
+SC EN play custom HTTP/curl -6
+SC EN catalog #2 HTTP/curl -6
+SC EN catalog #1 HTTP/curl -6
+OK English catalog, episode and film routes, retry limits, cancellation and address isolation
+OK US channel selection and NASA+ grid, season labels and episode deduplication
+OK URL validation, Italian catalog, search, seasons, film and episode URLs, independent providers
+OK pt-BR, local M3U, duplicate channels, guide, categories and 720p H.264 selection
+OK French search results with grouped seasons and movies
 OK provider IDs, live search and lookup, favourites, VOD caches, audio selection, resolution and TS data

@@ -1,0 +1,4 @@
+provider=20 tab=0 status=200 items=12
+id=125509093 season=0 ep=0 target=720
+Nessun flusso HLS compatibile
+exit=3

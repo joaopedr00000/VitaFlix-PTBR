@@ -197,8 +197,10 @@ struct HW {
         SceAvcdecQueryDecoderInfo query = {info.horizontal, info.vertical, info.numOfRefFrames};
         SceAvcdecDecoderInfo size{};
         if (sceAvcdecQueryDecoderMemSize(type, &query, &size) < 0 || !size.frameMemSize ||
-            size.frameMemSize > (32 << 20))
+            size.frameMemSize > (32 << 20)) {
+            close();
             return false;
+        }
         ctrl.frameBuf.size = (size.frameMemSize + 1048575) & ~1048575;
         for (auto kind :
              {SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_NC_RW, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW}) {

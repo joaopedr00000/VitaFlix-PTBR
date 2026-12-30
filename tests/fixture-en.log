@@ -1,0 +1,29 @@
+AudioOut porta=1 volume=0
+SC EN play #1 HTTP/curl -6
+SC EN play recovered via #2
+Traccia 1 aac
+Video 1280x720 fps=25
+AVC Vita
+PCM 2ch 48000 Hz -> stereo 48000 Hz
+Avvio riserva ms=14000 segmenti=7
+26.0 fps clock=2064 video=2062 audio=2070 q=17
+displayed=100 wall_ms=3867 picture_ms=3982 audio_ms=3990
+25.5 fps clock=4130 video=4102 audio=4139 q=18
+26.0 fps clock=6193 video=6182 audio=6209 q=18
+displayed=200 wall_ms=7733 picture_ms=7982 audio_ms=8001
+26.0 fps clock=8274 video=8262 audio=8278 q=18
+26.0 fps clock=10357 video=10342 audio=10347 q=18
+displayed=300 wall_ms=11600 picture_ms=11982 audio_ms=12011
+26.0 fps clock=12431 video=12422 audio=12438 q=17
+26.0 fps clock=14508 video=14502 audio=14507 q=17
+displayed=400 wall_ms=15433 picture_ms=15982 audio_ms=16001
+26.0 fps clock=16581 video=16582 audio=16577 q=17
+25.8 fps clock=18681 video=18662 audio=18689 q=18
+displayed=500 wall_ms=19283 picture_ms=19982 audio_ms=20011
+26.0 fps clock=20761 video=20742 audio=20758 q=18
+26.0 fps clock=22834 video=22822 audio=22849 q=18
+Segmenti anticipati=11 sincroni=1
+displayed=600 wall_ms=23133 picture_ms=23982 audio_ms=24001
+total_ms=30769 playback_ms=23133 media_ms=23979 EOF=1
+AudioOut blocchi=1126 picco=3008 errori=0
+Presentati=600 saltati=0 ricariche=0

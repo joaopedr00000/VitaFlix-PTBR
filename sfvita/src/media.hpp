@@ -8,6 +8,11 @@ extern "C" {
 #include <libswscale/swscale.h>
 #include <libavutil/opt.h>
 }
+// Budget for one 8-bit 4:2:0 software decoder surface, including alignment.
+constexpr int64_t maxDecodePixels = (14LL << 20) * 2 / 3;
+bool sourceVideoSize(int w, int h) {
+    return w >= 2 && h >= 2 && int64_t(w) * h <= maxDecodePixels;
+}
 // Cached, bounded scaler: no allocation for already-native pictures.
 struct VideoScaler {
     SwsContext *ctx = nullptr;
@@ -18,7 +23,7 @@ struct VideoScaler {
         if (!sourceVideoSize(sw,sh) || !vitaVideoSize(dw,dh) ||
             (fmt != AV_PIX_FMT_NV12 && fmt != AV_PIX_FMT_YUV420P && fmt != AV_PIX_FMT_YUVJ420P))
             return false;
-        ctx = sws_getCachedContext(ctx,sw,sh,fmt,dw,dh,fmt,SWS_FAST_BILINEAR,nullptr,nullptr,nullptr);
+        ctx = sws_getCachedContext(ctx,sw,sh,fmt,dw,dh,fmt,SWS_POINT,nullptr,nullptr,nullptr);
         return ctx && sws_scale(ctx,src,stride,0,sh,dst,pitch)==dh;
     }
 };
@@ -27,11 +32,15 @@ atomic<bool> cancelled{false};
 // track has its own cursor so separate audio cannot evict the video queue.
 atomic<int> aheadMs{-1};
 atomic<int> nextCount{0};
-int bufferGoal = 30000;
+int bufferGoal = 45000;
 atomic<int> availableWindowMs{0};
 atomic<bool> cacheSaturated{false};
-constexpr int prefetchSegments = 24;
-constexpr int prefetchMaxMs = 120000;
+constexpr int prefetchSegments = 48;
+constexpr int prefetchMaxMs = 180000;
+int reserveTarget() {
+    int window = availableWindowMs.load();
+    return window > 0 ? min(bufferGoal, window) : bufferGoal;
+}
 struct Download {
     struct Segment {
         string url;
@@ -48,7 +57,7 @@ struct Download {
         string url;
         atomic<bool> stop{false};
     };
-    Worker workers[2];
+    Worker workers[3];
     Mutex m;
     atomic<bool> quit{false};
     Stream stream;
@@ -58,8 +67,9 @@ struct Download {
     set<string> failed;
     size_t bytes = 0;
     int hits = 0, misses = 0, parallel = 0;
-    static constexpr unsigned limit = 28u << 20;
-    static constexpr unsigned maxReady = 32;
+    static constexpr unsigned limit = 36u << 20;
+    static constexpr unsigned maxReady = prefetchSegments * 2;
+    size_t budget = limit;
     void init(const Stream &s) {
         stream = s;
         m.init();
@@ -68,6 +78,8 @@ struct Download {
         availableWindowMs = 0;
         cacheSaturated = false;
         for (auto &w : workers) {
+            if (parallel >= 2 && s.manifest.find("TYPE=AUDIO") == string::npos)
+                break;
             w.owner = this;
             w.thread = launch(
                 [](void *x) {
@@ -142,7 +154,7 @@ struct Download {
             for (int n = 0; n < (int)tracks[lane].segs.size(); ++n)
                 keys[tracks[lane].segs[n].url] = {lane, n};
         for (auto it = ready.begin(); it != ready.end();) {
-            if (!keys.count(it->first)) { bytes -= it->second.size(); it = ready.erase(it); }
+            if (!keys.count(it->first)) { bytes -= it->second.capacity(); it = ready.erase(it); }
             else ++it;
         }
         for (auto it = failed.begin(); it != failed.end();) {
@@ -166,6 +178,7 @@ struct Download {
     }
     void report() {
         int minimum = INT_MAX, window = INT_MAX, count = 0;
+        bool blocked = false;
         for (auto &t : tracks) {
             if (t.pos < 0)
                 continue;
@@ -176,6 +189,8 @@ struct Download {
                 ms += t.segs[n++].ms;
                 count++;
             }
+            if (n < (int)t.segs.size() && failed.count(t.segs[n].url))
+                blocked = true;
             // A finished lane must not hold a still-playing lane at zero.
             if (total > 0) {
                 minimum = min(minimum, ms);
@@ -184,11 +199,11 @@ struct Download {
         }
         aheadMs = minimum == INT_MAX ? -1 : minimum;
         availableWindowMs = window == INT_MAX ? 0 : window;
-        cacheSaturated = bytes >= limit * 9 / 10 || ready.size() >= maxReady;
+        cacheSaturated = blocked || bytes >= budget * 9 / 10 || ready.size() >= maxReady;
         nextCount = count;
     }
     void plan(Worker &w) {
-        if (bytes >= limit || ready.size() >= maxReady)
+        if (bytes >= budget || ready.size() >= maxReady)
             return;
         int best = prefetchMaxMs + 1;
         for (auto &t : tracks) {
@@ -234,8 +249,8 @@ struct Download {
                 if (!w.stop && wanted(url)) {
                     if (data.empty())
                         failed.insert(url);
-                    else if (!ready.count(url) && (bytes + data.size() <= limit || ready.empty())) {
-                        bytes += data.size();
+                    else if (!ready.count(url) && bytes + data.capacity() <= budget && ready.size() < maxReady) {
+                        bytes += data.capacity();
                         ready.emplace(url, move(data));
                     } else {
                         // A segment that cannot fit the bounded cache is fetched on demand.
@@ -252,7 +267,7 @@ struct Download {
     map<string, string> transports;
     void normalize(const string &url, string &text) {
         if (stream.language != "de" && stream.language != "es" && stream.language != "fr" &&
-            stream.language != "pl")
+            stream.language != "pl" && stream.language != "pt")
             return;
         if (text.find("#EXT-X-BYTERANGE") != string::npos || text.find("#EXT-X-MAP") != string::npos ||
             text.find("#EXT-X-KEY") != string::npos)
@@ -271,7 +286,10 @@ struct Download {
                 string path = remote.substr(0, remote.find('?'));
                 auto dot = path.rfind('.');
                 string suffix = dot == string::npos ? "" : lower(path.substr(dot));
-                if ((suffix == ".woff2" || suffix == ".image") && !origin(remote).empty() &&
+                bool megaTS = path == "https://mgeb.space/includes/hls.php" &&
+                              remote.find("&file=") != string::npos &&
+                              (remote.find(".ts&") != string::npos || remote.compare(remote.size()-3, 3, ".ts") == 0);
+                if ((suffix == ".woff2" || suffix == ".image" || megaTS) && !origin(remote).empty() &&
                     transports.size() < 12000) {
                     line = "https://transport.invalid/" + to_string(transports.size()) + ".ts";
                     transports.emplace(line, move(remote));
@@ -323,7 +341,7 @@ struct Download {
                     failed.clear();
                 for (auto it = ready.begin(); it != ready.end();) {
                     if (!wanted(it->first)) {
-                        bytes -= it->second.size();
+                        bytes -= it->second.capacity();
                         it = ready.erase(it);
                     } else
                         ++it;
@@ -341,7 +359,7 @@ struct Download {
                     Guard g(m);
                     auto p = ready.find(url);
                     if (p != ready.end()) {
-                        bytes -= p->second.size();
+                        bytes -= p->second.capacity();
                         data = move(p->second);
                         ready.erase(p);
                         hits++;
@@ -386,7 +404,7 @@ struct Download {
 static Download *downloads = nullptr;
 static Client *mainClient = nullptr;
 extern "C" void *sc_read_url(const char *u, const unsigned char **p, int *n) {
-    if (cancelled)
+    if (cancelled || !downloads || !mainClient)
         return nullptr;
     auto data = downloads->read(*mainClient, u);
     if (data.empty())
@@ -438,7 +456,7 @@ struct Media {
         }
         c->thread_count = 1;
         if (par->codec_type == AVMEDIA_TYPE_VIDEO)
-            c->max_pixels = par->codec_id == AV_CODEC_ID_HEVC ? 864LL * 480 : 1920LL * 1088;
+            c->max_pixels = maxDecodePixels;
         if (par->codec_id == AV_CODEC_ID_H264)
             c->skip_loop_filter = AVDISCARD_ALL;
         if (avcodec_open2(c, d, nullptr) < 0)
@@ -451,11 +469,12 @@ struct Media {
         downloads = &cache;
         cache.init(s);
         f = avformat_alloc_context();
-        if (!f)
+        if (!f || !pkt || !frame)
             return false;
         f->interrupt_callback.callback = [](void *) -> int { return cancelled.load(); };
-        f->probesize = 1300000;
-        f->max_analyze_duration = 2200000;
+        // Some live broadcasts start between keyframes: wait for the SPS/PPS.
+        f->probesize = 5 << 20;
+        f->max_analyze_duration = 7000000;
         AVDictionary *o = nullptr;
         for (auto k : {"http_multiple", "http_persistent", "http_seekable"})
             av_dict_set(&o, k, "0", 0);
@@ -470,16 +489,27 @@ struct Media {
         if (vi < 0)
             return false;
         auto vp = f->streams[vi]->codecpar;
+        if (vp->codec_id != AV_CODEC_ID_H264 && vp->codec_id != AV_CODEC_ID_HEVC)
+            return false;
+        if (!vp->width || !vp->height) {
+            logmsg("Video: missing dimensions after probe");
+            return false;
+        }
         if (!sourceVideoSize(vp->width, vp->height) || (vp->width & 1) || (vp->height & 1)) {
             resolutionRejected = true;
             return false;
         }
-        if (vp->codec_id == AV_CODEC_ID_HEVC &&
-            (!experimentalHEVC || vp->width > 854 || vp->height > 480 ||
-             (vp->format != AV_PIX_FMT_NONE && vp->format != AV_PIX_FMT_YUV420P &&
-              vp->format != AV_PIX_FMT_YUVJ420P) || vp->bits_per_raw_sample > 8)) {
-            hevcRejected = true;
+        if ((vp->codec_id == AV_CODEC_ID_HEVC && !experimentalHEVC) ||
+            (vp->format != AV_PIX_FMT_NONE && vp->format != AV_PIX_FMT_YUV420P &&
+             vp->format != AV_PIX_FMT_YUVJ420P) || vp->bits_per_raw_sample > 8) {
+            hevcRejected = vp->codec_id == AV_CODEC_ID_HEVC;
             return false;
+        }
+        // Leave more space for reference frames on high-resolution software decodes.
+        if (int64_t(vp->width) * vp->height > 1920 * 1088) {
+            Guard g(cache.m);
+            cache.budget = 12u << 20;
+            cache.report();
         }
         int priority = -1;
         for (unsigned i = 0; i < f->nb_streams; i++) {

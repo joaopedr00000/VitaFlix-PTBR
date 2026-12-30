@@ -1,0 +1,31 @@
+Avvio 0.2.1 VitaFlix
+Rete 0 / 0
+System language 1 result=0
+Locale en provider StreamingCommunity (EN)
+Home 36
+Star count 1
+Sources 21
+Selected StreamingCommunity (EN) persisted=1
+PASS settings selection
+PASS empty editor via X
+PASS cancel preserves original
+PASS open via touch
+PASS invalid URL rejected
+PASS full URL typed and edited
+PASS save and reload home
+PASS saved second domain
+PASS first preset via triangle
+PASS second preset via triangle
+PASS preset via touch
+PASS first saved via START
+PASS 720p and URL persisted
+PASS independent EN preference
+PASS save both addresses
+PASS separate EN and IT addresses restored
+PASS 0.2 fixture
+PASS 0.2 migration
+PASS English group contains five providers
+PASS US channels loaded
+PASS NASA+ home loaded
+PASS NASA+ series loaded
+PASS NASA+ films loaded

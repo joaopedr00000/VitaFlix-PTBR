@@ -1,0 +1,79 @@
+name: Bug report
+description: Something doesn't work in VitaFlix
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! VitaFlix has been tested mostly in Italy, with the Italian interface and providers, so some things may not work elsewhere. Your report helps fix them.
+
+        **Please attach the log.** VitaFlix writes it to `ux0:data/streamflix/vita.log`. Copy it to your PC with VitaShell (FTP or USB) **before launching the app again**, because it is replaced at every launch.
+  - type: input
+    id: version
+    attributes:
+      label: VitaFlix version
+      placeholder: "0.2.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Interface language
+      options: [Italiano, English, Español, Français, Deutsch, Polski, Português (Brasil)]
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider
+      placeholder: "e.g. StreamingCommunity (EN), Pluto TV US, NASA+"
+    validations:
+      required: true
+  - type: input
+    id: content
+    attributes:
+      label: Title or channel
+      description: Film, series and episode, or live channel name.
+      placeholder: "e.g. Moonbound, season 1 episode 2"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Include the error message exactly, with the code in parentheses.
+      placeholder: |
+        1. Opened Films, selected ...
+        2. Pressed X
+        Expected: playback starts
+        Got: "Provider unavailable (6)"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (vita.log)
+      description: Drag the file here, or paste its content.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: quality
+    attributes:
+      label: Preferred quality in settings
+      options: [360p, 480p, 720p]
+  - type: input
+    id: setup
+    attributes:
+      label: Console and firmware
+      placeholder: "e.g. PS Vita 2000, 3.65 Ensō"
+  - type: input
+    id: country
+    attributes:
+      label: Country
+      description: Some providers are region-locked.
+      placeholder: "e.g. United States"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
+      description: A photo of the screen, or the video statistics (press SELECT in the player) for playback problems.

@@ -7,6 +7,7 @@
 struct Player {
     static constexpr int N = 42;
     Frame frames[N];
+    int ringSize = N; // Fixed before the first frame is published.
     atomic<unsigned> produced{0}, consumed{0};
     AudioSink sound;
     Thread worker = nullptr;
@@ -76,13 +77,19 @@ struct Player {
     atomic<int> duration{0}, seek{-1}, state{0}, maxFrames{22}, sourceRate{25}, inputWidth{0}, inputHeight{0};
     atomic<bool> done{false}, ack{false}, hasAudio{false}, hardware{false}, hevc{false};
     bool paused = false, started = false, seeking = false, nv = true, stats = false, visible = false;
-    string label, error, rateText;
+    string label, error, rateText, scUrl;
     Title item;
     Episode episodeItem{};
     int seasonNo = 0, quality = 480;
     bool showStats = false;
-    void start(int number, int episode, string title) {
-        label = verify ? "Test H.264 / AAC   -   480p" : title;
+    PlaybackAttempts attempts;
+    bool timedOut = false;
+    unsigned emptySince = 0;
+    void start(int number, int episode, string title, bool switching = false) {
+        if (!switching) attempts = {};
+        timedOut = false;
+        emptySince = 0;
+        label = title;
         id = number;
         ep = episode;
         cancelled = false;
@@ -148,7 +155,7 @@ struct Player {
     }
     unsigned queued() { return produced.load() - consumed.load(); }
     bool full() { return queued() >= unsigned(maxFrames.load()); }
-    bool finished() { return done && queued() == 0 && (sound.failed || sound.available == 0); }
+    bool finished() { return done && queued() == 0 && (!started || sound.failed || sound.available == 0); }
     bool reserve() {
         while (full() && !cancelled && seek < 0)
             sleepMS(4);
@@ -159,8 +166,11 @@ struct Player {
         Stream s;
         if (verify)
             s.url = "https://fixture.invalid/check.m3u8";
-        else
-            s = Resolver{c, &cancelled, quality, item, episodeItem, seasonNo}.run();
+        else {
+            Resolver resolver{c, &cancelled, quality, item, episodeItem, seasonNo, scUrl};
+            resolver.attempted = &attempts.tried;
+            s = resolver.run();
+        }
         if (s.url.empty()) {
             error = s.error;
             logmsg(error);
@@ -169,12 +179,26 @@ struct Player {
         state = 1;
         Media m;
         if (!m.open(c, s)) {
-            error = tr(m.resolutionRejected ? "Risoluzione sorgente non supportata" : m.hevcRejected ? "HEVC disattivato o non compatibile (8 bit, 480p max)" :
+            error = tr(m.resolutionRejected ? "Risoluzione sorgente non supportata" : m.hevcRejected ? "HEVC disattivato o non compatibile" :
                        "Flusso non disponibile o formato non supportato");
             logmsg(error);
             return;
         }
         duration = int(max<int64_t>(0, m.f->duration / 1000));
+        // Some embeds return a ten-second placeholder instead of the programme.
+        if (item.src == SUPERFLIX && duration > 0 && duration <= 10000) {
+            error = tr("Nessun flusso HLS compatibile");
+            logmsg("SuperFlix: short playlist ms=" + to_string(duration.load()));
+            return;
+        }
+        int resume = attempts.resumeMs;
+        if (resume > 0 && duration > resume) {
+            int64_t base = m.f->start_time == AV_NOPTS_VALUE ? 0 : m.f->start_time;
+            if (av_seek_frame(m.f, -1, base + int64_t(resume) * 1000, AVSEEK_FLAG_BACKWARD) < 0)
+                resume = 0;
+            logmsg("Fallback resume ms=" + to_string(resume));
+        } else
+            resume = 0;
         state = 2;
         hasAudio = m.audio != nullptr;
         int width = m.video->width, height = m.video->height;
@@ -183,7 +207,8 @@ struct Player {
         hevc = m.video->codec_id == AV_CODEC_ID_HEVC;
         inputWidth = width;
         inputHeight = height;
-        maxFrames = hevc || !hardwareVideoSize(width,height) ? 16 : vitaVideoSize(width,height) ? 40 : 32;
+        ringSize = hevc || !hardwareVideoSize(width,height) ? 16 : vitaVideoSize(width,height) ? 40 : 18;
+        maxFrames = ringSize;
         auto fitted = fittedVideoSize(width,height);
         logmsg("Output " + to_string(fitted.first) + "x" + to_string(fitted.second) + (vitaVideoSize(width,height) ? " native" : " downscale"));
         logmsg("Video " + to_string(width) + "x" + to_string(height) +
@@ -191,7 +216,7 @@ struct Player {
         HW hw;
         hardware = m.video->codec_id == AV_CODEC_ID_H264 && hw.init(width, height);
         logmsg(hardware ? "AVC Vita" : string("Software: ") + avcodec_get_name(m.video->codec_id));
-        int count = 0, target = -1, previous = -1, hardwareFrames = 0;
+        int count = 0, target = resume ? resume - 1 : -1, previous = -1, hardwareFrames = 0;
         double step = rate.num > 0 && rate.den > 0 ? 1000. * rate.den / rate.num : 40.;
         if (step < 12 || step > 120)
             step = 40.;
@@ -222,7 +247,7 @@ struct Player {
             for (int j = 1; j < re.n; j++)
                 if (re.f[j].ms < re.f[i].ms)
                     i = j;
-            auto &slot = frames[produced % N];
+            auto &slot = frames[produced % ringSize];
             swap(slot, re.f[i]);
             --re.n;
             if (i != re.n)
@@ -243,14 +268,12 @@ struct Player {
         VideoScaler softwareScaler;
         auto video = [&](AVFrame *f) {
             int w = f->width, h = f->height;
-            if (hevc && (w > 854 || h > 480))
-                return;
             if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || !sourceVideoSize(w, h) || (w & 1) || (h & 1) || !reserve())
                 return;
             inputWidth = w;
             inputHeight = h;
             auto fitted = fittedVideoSize(w,h);
-            auto &slot = frames[produced % N];
+            auto &slot = frames[produced % ringSize];
             if (!slot.prepare(fitted.first, fitted.second, false))
                 return;
             slot.ms = m.timeMs(m.vi, f->best_effort_timestamp);
@@ -324,6 +347,11 @@ struct Player {
                 ack = true;
                 logmsg("Seek " + to_string(jump) + " risultato=" + to_string(res));
             }
+            if (!produced && !sound.failed && sound.available > AudioSink::capacity - 9000) {
+                error = tr("Nessun fotogramma decodificato");
+                sound.reset();
+                return;
+            }
             if (full() || (!sound.failed && sound.available > AudioSink::capacity - 9000)) {
                 sleepMS(4);
                 continue;
@@ -338,7 +366,10 @@ struct Player {
                     if (m.f->pb) { m.f->pb->error = 0; m.f->pb->eof_reached = 0; }
                     readResult = av_read_frame(m.f, m.pkt);
                 }
-                if (readResult < 0) break;
+                if (readResult < 0) {
+                    if (readResult != AVERROR_EOF) error = tr("Flusso interrotto. Premi X per riaprire");
+                    break;
+                }
             }
             auto p = m.pkt;
             if (p->stream_index == m.vi) {
@@ -387,8 +418,10 @@ struct Player {
             }
         }
         m.decode(m.audio, nullptr, audio);
-        if (!produced)
+        if (!produced) {
             error = tr("Nessun fotogramma decodificato");
+            sound.reset();
+        }
     }
     void jump(int delta) {
         if (done || !started || seeking || duration < 1000)
@@ -453,6 +486,20 @@ struct Player {
         last = now;
         if (seeking && ack)
             seeking = false;
+        // Reconnect only after buffered pictures drain. Join before resetting
+        // decoder, audio, textures and cursors; the UI owns this transition.
+        if (!paused && !seeking && !done && state == 2 && !queued()) {
+            if (!emptySince) emptySince = now;
+            if (now - emptySince > 25000) timedOut = cancelled = true;
+        } else
+            emptySince = 0;
+        if (!paused && done && (timedOut || finished()) && state > 0 && !verify &&
+            attempts.retry(item.src, clock, duration, timedOut || !error.empty())) {
+            logmsg("Fallback #" + to_string(attempts.switches) + " ms=" + to_string(clock));
+            end();
+            start(id, ep, label, true);
+            return false;
+        }
         bool dirty = false;
         if (!seeking) {
             unsigned n = queued();
@@ -463,20 +510,18 @@ struct Player {
             // Short live windows cannot provide the configured full reserve.
             // Require all available future segments up to the target, or a bounded
             // memory/timeout fallback to avoid indefinite startup.
-            int window = availableWindowMs.load();
-            int goal = window > 0 ? min(bufferGoal, window) : bufferGoal;
+            int goal = reserveTarget();
             bool buffered = reserveMs < 0 || reserveMs >= goal || done ||
-                            (cacheSaturated && reserveMs >= min(8000, goal)) ||
-                            (waitingSince && now - waitingSince >= unsigned(bufferGoal + 15000));
+                            cacheSaturated ||
+                            (waitingSince && now - waitingSince >= unsigned(min(30000, goal + 5000)));
             if (!started && n && buffered &&
                 (n >= unsigned(min(prebuffer, maxFrames.load())) || full() || done) &&
                 (sound.available >= 16384 || !audioClock || full() || done)) {
                 started = true;
                 waitingSince = 0;
-                if (verify)
-                    logmsg("Avvio riserva ms=" + to_string(reserveMs) +
-                           " segmenti=" + to_string(nextCount.load()));
-                clock = max(0, frames[consumed % N].ms);
+                logmsg("Buffer ms=" + to_string(reserveMs) + " target=" + to_string(goal) +
+                       " segmenti=" + to_string(nextCount.load()));
+                clock = max(0, frames[consumed % ringSize].ms);
                 hud = now + 2400;
                 elapsed = 0;
                 sound.starved = false;
@@ -498,16 +543,16 @@ struct Player {
                 } else {
                     if (!armAudio)
                         advance(now, elapsed, blank, audioClock && (sound.available > 0 || !done));
-                    if (n && abs((int64_t)frames[consumed % N].ms - clock) > 5000)
-                        videoMs = clock = frames[consumed % N].ms;
+                    if (n && abs((int64_t)frames[consumed % ringSize].ms - clock) > 5000)
+                        videoMs = clock = frames[consumed % ringSize].ms;
                     unsigned r = consumed.load();
-                    if (n && frames[r % N].ms <= clock + period * 0.5) {
-                        while (n > 1 && frames[(r + 1) % N].ms < clock - period) {
+                    if (n && frames[r % ringSize].ms <= clock + period * 0.5) {
+                        while (n > 1 && frames[(r + 1) % ringSize].ms < clock - period) {
                             r++;
                             n--;
                             dropped++;
                         }
-                        update(frames[r % N]);
+                        update(frames[r % ringSize]);
                         consumed = r + 1;
                         dirty = true;
                     }
@@ -557,12 +602,12 @@ struct Player {
             else if (paused)
                 status = tr("In pausa");
             else if (!tex || seeking || !started)
-                status = state == 0   ? tr("Apertura del player...")
+                status = state == 0   ? tr(attempts.switches ? "Cambio server..." : "Apertura del player...")
                          : state == 1 ? tr("Caricamento video...")
                                       : tr("Buffering...");
             if (!paused && !end && !started && aheadMs >= 0 && aheadMs < 1000000 && state == 2)
                 status = tr("Preparazione video   ") +
-                         to_string(min(100, int(100LL * aheadMs.load() / bufferGoal))) + "%";
+                         to_string(clamp(int(100LL * aheadMs.load() / reserveTarget()), 0, 100)) + "%";
             if (!status.empty()) {
                 int size = width(status, 21, 1);
                 pill(460 - size / 2, 237, size + 40, 57, panel);

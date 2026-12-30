@@ -1,4 +1,7 @@
-VitaFlix 0.6
+VitaFlix 0.2
+Includes modified contributions by joaopedr00000 from VitaFlix-PTBR (Apache 2.0).
+https://github.com/joaopedr00000/VitaFlix-PTBR
+Brazilian Portuguese, Brazil channel sources and portions of PR #1 adapted for this release.
 Native Vita client adapting provider logic from Streamflix Reborn, Apache 2.0.
 https://git.gay/streamflix-reborn2/streamflix
 The VitaFlix artwork is new. Catalog text and artwork belong

@@ -9,8 +9,20 @@ bool hasAny(const string &x, initializer_list<const char *> matches) {
             return true;
     return false;
 }
+// Only include US movie and series channels that passed a native A/V sample.
+bool usScreenChannel(const string &id) {
+    static const char *allowed[] = {
+        "24HourFreeMovies.us@SD", "30ATVClassicMovies.us@SD", "EBSCinema.us@SD",
+        "FrightFlix.us@SD", "GrjngoWesternMovies.de@SD", "MadeInHollywood.us@SD",
+        "Movies.us@KPVMLD", "NOST.us@SD"};
+    for (auto value : allowed)
+        if (id == value)
+            return true;
+    return false;
+}
 // Live favourites store a channel identifier, never the temporary media URL.
-Page playlistItems(int src, const string &data, const string &query, int pg, string wanted, string &url) {
+Page playlistItems(int src, const string &data, const string &query, int pg, string wanted, string &url,
+                   vector<string> *alternatives = nullptr) {
     Page p;
     size_t off = 0;
     string logo, group, title, identity;
@@ -33,15 +45,22 @@ Page playlistItems(int src, const string &data, const string &query, int pg, str
             if (display.empty() || line.rfind("https://", 0) != 0 ||
                 hasAny(line, {".mpd", ".mp4", "|", " "}) || line.size() > 4096)
                 continue;
+            if (src == US_SCREEN && !usScreenChannel(identity))
+                continue;
             if (!match.empty() && lower(display + " " + group).find(match) == string::npos)
                 continue;
             Title t;
             t.src = src;
             t.name = display;
-            t.id = stableID(identity + "|" + display + "|" + group);
+            t.id = stableID(src == US_SCREEN ? identity : identity + "|" + display + "|" + group);
             t.slug = "channel-" + to_string(t.id);
             if (!wanted.empty()) {
                 if (t.slug == wanted) {
+                    if (alternatives && alternatives->size() < 4) {
+                        if (find(alternatives->begin(), alternatives->end(), line) == alternatives->end())
+                            alternatives->push_back(line);
+                        continue;
+                    }
                     url = line;
                     break;
                 }

@@ -1,0 +1,13 @@
+Avvio 0.2.1 VitaFlix
+Rete 0 / 0
+System language 17 result=0
+Locale pt-BR provider VitaFlix Brasil
+Home 20
+Star count 1
+Sources 21
+Selected VitaFlix Brasil persisted=1
+PASS settings selection
+PASS isolated URL control
+PASS Portuguese locale and aggregate
+PASS Brazil categories
+PASS reset category
